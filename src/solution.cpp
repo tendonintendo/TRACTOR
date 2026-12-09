@@ -24,6 +24,11 @@ typedef struct {
   int singles;
 } ThrowStructure;
 
+typedef struct {
+  char suit, rank, group;
+  int val, cnt;
+} Kind;
+
 char mainSuit, CR1, CR2, CR;
 Player players[5];
 Card* winnerThrow;
@@ -74,62 +79,85 @@ bool isTrumpCard(const Card& card) {
   return (card.suit == 'R' || card.suit == 'B' || card.suit == mainSuit || card.rank == CR);
 }
 
-bool isPair(const Card& a, const Card& b) {
-  return (a.suit == b.suit && a.rank == b.rank);
-}
-
 bool cardCompare(const Card& a, const Card& b) { return a.val < b.val; }
 
+// Groups cards by kind (suit and rank) and counts the copies of each kind.
+int collectKinds(Card cards[], int n, Kind kinds[]) {
+  int k = 0;
+  for (int i = 0; i < n; ++i) {
+    int j = 0;
+    while (j < k && !(kinds[j].suit == cards[i].suit && kinds[j].rank == cards[i].rank)) ++j;
+    if (j == k) {
+      kinds[k].suit = cards[i].suit;
+      kinds[k].rank = cards[i].rank;
+      kinds[k].val = cards[i].val;
+      kinds[k].group = isTrumpCard(cards[i]) ? 'T' : cards[i].suit;
+      kinds[k].cnt = 0;
+      ++k;
+    }
+    kinds[j].cnt++;
+  }
+  return k;
+}
+
+// Returns the index of a kind in the group with the given value that still has a pair, or -1.
+int pairKindAt(Kind kinds[], int k, char group, int val) {
+  for (int j = 0; j < k; ++j)
+    if (kinds[j].group == group && kinds[j].val == val && kinds[j].cnt >= 2) return j;
+  return -1;
+}
+
+// Counts consecutive values ending at top that each still have a pair in the group.
+int runLength(Kind kinds[], int k, char group, int top) {
+  int m = 0;
+  while (top - m >= 1 && pairKindAt(kinds, k, group, top - m) >= 0) ++m;
+  return m;
+}
+
+// Removes one pair at each of the m values ending at top.
+void takeRun(Kind kinds[], int k, char group, int top, int m) {
+  for (int v = top - m + 1; v <= top; ++v) kinds[pairKindAt(kinds, k, group, v)].cnt -= 2;
+}
+
+// Decomposes cards into tractors (longest first, highest on ties), pairs, and singles.
 ThrowStructure getStructure(Card cards[], int n, int lead) {
   ThrowStructure ts;
   ts.tractorCount = 0;
   ts.pairs = 0;
   ts.singles = 0;
-  static bool usedArr[30];
-  for (int i = 0; i < 30; ++i) usedArr[i] = false;
+  Kind kinds[30];
+  int k = collectKinds(cards, n, kinds);
+  int paired = 0;
 
-  for (int len = n; len >= 4; len -= 2) {
-    for (int i = 0; i <= n - len; ++i) {
-      if (usedArr[i]) continue;
-      bool valid = true;
-      for (int j = 0; j < len; j += 2) {
-        if (usedArr[i + j] || !isPair(cards[i + j], cards[i + j + 1])) {
-          valid = false;
-          break;
-        }
-        if (j >= 2) {
-          if (!isTrumpCard(cards[i + j]) &&
-              cards[i + j].suit != cards[i + j - 2].suit) {
-            valid = false;
-            break;
-          }
-          if (cards[i + j].val != cards[i + j - 2].val + 1) {
-            valid = false;
-            break;
-          }
-        }
+  while (true) {
+    int bestRun = 1, bestTop = 0;
+    char bestGroup = 0;
+    for (int j = 0; j < k; ++j) {
+      if (kinds[j].cnt < 2) continue;
+      int m = runLength(kinds, k, kinds[j].group, kinds[j].val);
+      if (m > bestRun || (m == bestRun && m >= 2 && kinds[j].val > bestTop)) {
+        bestRun = m;
+        bestTop = kinds[j].val;
+        bestGroup = kinds[j].group;
       }
-      if (!valid) continue;
-      if (lead && len > maxLen) maxLen = len;
-      ts.tractorLengths[ts.tractorCount++] = len;
-      for (int j = 0; j < len; ++j) usedArr[i + j] = true;
     }
+    if (bestRun < 2) break;
+    takeRun(kinds, k, bestGroup, bestTop, bestRun);
+    ts.tractorLengths[ts.tractorCount++] = 2 * bestRun;
+    paired += 2 * bestRun;
+    if (lead && 2 * bestRun > maxLen) maxLen = 2 * bestRun;
   }
 
-  for (int i = 0; i < n - 1; ++i) {
-    if (!usedArr[i] && !usedArr[i + 1] && isPair(cards[i], cards[i + 1])) {
+  for (int j = 0; j < k; ++j) {
+    if (kinds[j].cnt >= 2) {
       ts.pairs++;
-      usedArr[i] = usedArr[i + 1] = true;
+      paired += 2;
       if (lead && 2 > maxLen) maxLen = 2;
     }
   }
 
-  for (int i = 0; i < n; ++i) {
-    if (!usedArr[i]) {
-      ts.singles++;
-      if (lead && 1 > maxLen) maxLen = 1;
-    }
-  }
+  ts.singles = n - paired;
+  if (lead && ts.singles > 0 && 1 > maxLen) maxLen = 1;
   return ts;
 }
 
@@ -247,77 +275,53 @@ int evaluateThrow(Card leads[], int n, Card follows[4][30], Card* bestCard, int*
       continue;
     }
 
-    sort(follows[i], follows[i] + n, cardCompare);
     ThrowStructure fs = getStructure(follows[i], n, 0);
 
     if (!sameStructure(leadStr, fs)) continue;
 
-    bool used[30];
-    for (int k = 0; k < n; ++k) used[k] = false;
+    Kind kinds[30];
+    int k = collectKinds(follows[i], n, kinds);
     int bestHonor = -1, bestLen = 0;
 
     for (int t = 0; t < leadStr.tractorCount; ++t) {
-      int len = leadStr.tractorLengths[t];
-      bool found = false;
-      for (int j = 0; j <= n - len; ++j) {
-        bool valid = true;
-        for (int k = 0; k < len; k += 2) {
-          if (used[j + k] || used[j + k + 1] ||
-              !isPair(follows[i][j + k], follows[i][j + k + 1])) {
-            valid = false;
-            break;
-          }
-          if (k >= 2) {
-            if (!isTrumpCard(follows[i][j + k]) &&
-                follows[i][j + k].suit != follows[i][j + k - 2].suit) {
-              valid = false;
-              break;
-            }
-            if (follows[i][j + k].val != follows[i][j + k - 2].val + 1) {
-              valid = false;
-              break;
-            }
-          }
+      int len = leadStr.tractorLengths[t], m = len / 2, top = -1;
+      char group = 0;
+      for (int j = 0; j < k; ++j) {
+        if (kinds[j].cnt >= 2 && kinds[j].val > top &&
+            runLength(kinds, k, kinds[j].group, kinds[j].val) >= m) {
+          top = kinds[j].val;
+          group = kinds[j].group;
         }
-        if (!valid) continue;
-        int honor = follows[i][j + len - 2].val;
-        if (len > bestLen || (len == bestLen && honor > bestHonor)) {
-          bestLen = len;
-          bestHonor = honor;
-        }
-        for (int k = 0; k < len; ++k) used[j + k] = true;
-        found = true;
-        break;
       }
-      if (!found) break;
+      if (top < 0) break;
+      takeRun(kinds, k, group, top, m);
+      if (len > bestLen || (len == bestLen && top > bestHonor)) {
+        bestLen = len;
+        bestHonor = top;
+      }
     }
 
     for (int p = 0; p < leadStr.pairs; ++p) {
-      for (int j = 0; j < n - 1; ++j) {
-        if (!used[j] && !used[j + 1] &&
-            isPair(follows[i][j], follows[i][j + 1])) {
-          int honor = follows[i][j].val;
-          if (2 > bestLen || (2 == bestLen && honor > bestHonor)) {
-            bestLen = 2;
-            bestHonor = honor;
-          }
-          used[j] = used[j + 1] = true;
-          break;
-        }
+      int best = -1;
+      for (int j = 0; j < k; ++j)
+        if (kinds[j].cnt >= 2 && (best < 0 || kinds[j].val > kinds[best].val)) best = j;
+      if (best < 0) break;
+      kinds[best].cnt -= 2;
+      if (2 > bestLen || (2 == bestLen && kinds[best].val > bestHonor)) {
+        bestLen = 2;
+        bestHonor = kinds[best].val;
       }
     }
 
     for (int s = 0; s < leadStr.singles; ++s) {
-      for (int j = 0; j < n; ++j) {
-        if (!used[j]) {
-          int honor = follows[i][j].val;
-          if (1 > bestLen || (1 == bestLen && honor > bestHonor)) {
-            bestLen = 1;
-            bestHonor = honor;
-          }
-          used[j] = true;
-          break;
-        }
+      int best = -1;
+      for (int j = 0; j < k; ++j)
+        if (kinds[j].cnt >= 1 && (best < 0 || kinds[j].val > kinds[best].val)) best = j;
+      if (best < 0) break;
+      kinds[best].cnt -= 1;
+      if (1 > bestLen || (1 == bestLen && kinds[best].val > bestHonor)) {
+        bestLen = 1;
+        bestHonor = kinds[best].val;
       }
     }
 

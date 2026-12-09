@@ -1,0 +1,51 @@
+=== A. Worked examples (Main Suit H, CR 7) ===
+
+Trump decomposition: RJRJBJBJH7H7HQHQHJHJH9H9H6H6HAH2
+  sorted: H2=13 H6=17 H6=17 H9=19 H9=19 HJ=21 HJ=21 HQ=22 HQ=22 HA=24 H7=26 H7=26 BJ=27 BJ=27 RJ=28 RJ=28
+  result: tractors [6,4] pairs 2 singles 2, n = 6
+
+First-Fit needs a different order
+  lead   S2S2S3S3S4S4S9S9STSTSQSQSKSK -> tractors [6,4,4] pairs 0 singles 0
+  follow H2H2H3H3H4H4H5H5HTHTHJHJHQHQ -> tractors [8,6] pairs 0 singles 0
+  order (6, 4, 4): block 6 -> R=(2,6) block 4 -> R=(2,2) block 4 -> R=(2,2) => fail
+  order (4, 4, 6): block 4 -> R=(4,6) block 4 -> R=(0,6) block 6 -> R=(0,0) => success
+  sameStructure = true, orderings examined = 1 of 3
+
+Order (4, 6) fails, (6, 4) succeeds
+  lead   S2S2S3S3S4S4S9S9STST -> tractors [6,4] pairs 0 singles 0
+  follow H2H2H3H3H4H4H9H9HTHT -> tractors [6,4] pairs 0 singles 0
+  order (4, 6): block 4 -> R=(2,4) block 6 -> R=(2,4) => fail
+  order (6, 4): block 6 -> R=(0,4) block 4 -> R=(0,0) => success
+  sameStructure = true, orderings examined = 2 of 2
+
+Several CR cards with value 25: HAHAS7S7D7H7H7
+  result: tractors [6] pairs 0 singles 1, n = 2, P = 2
+Several CR cards with value 25: S7C7S7C7D7D7
+  result: tractors [] pairs 3 singles 0, n = 3, P = 1
+Maximum orderings, 19 cards: S2S2S3S3S4S5S5S6S8S8S9STSTSJSQSQSKSASA
+  result: tractors [4] pairs 5 singles 5, n = 11, P = 2772
+20-card example: S2S2S3S3S4S4S5S6S6S8S8S9STSTSJSQSQSKSASA
+  result: tractors [6,4] pairs 3 singles 4, n = 9, P = 2520
+
+=== B. Exhaustive enumeration (decomposition as the problem defines it) ===
+
+Trump, Trump round (values 13-28)
+  max n = 18 (1x18 )
+  max P = 80080 (1x9 2x6 4x1 )
+
+One non-trump suit (values 1-12)
+  max n = 12 (1x12 )
+  max P = 2772 (1x5 2x5 4x1 )
+
+Trump, No-Trump round (values 14-16)
+  max n = 6 (1x6 )
+  max P = 30 (1x2 2x2 4x1 )
+
+Max P by number of non-trump lead cards:
+  M=1:1 M=2:1 M=3:2 M=4:3 M=5:4 M=6:6 M=7:10 M=8:15 M=9:21 M=10:35 M=11:60 M=12:105 M=13:168 M=14:280 M=15:504 M=16:840 M=17:1320 M=18:2310 M=19:2772 M=20:2520 M=21:420 M=22:60 M=23:6 M=24:1
+Max total orderings for one follower in one round (25 cards): 2778
+
+=== C. Exhaustive enumeration with getStructure from solution.cpp ===
+
+Max P = 2772, attained by S2S2S3S3S4S5S5S6S8S8S9STSTSJSQSQSKSASA
+Max per round = 2778

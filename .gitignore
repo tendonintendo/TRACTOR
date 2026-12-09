@@ -1,0 +1,5 @@
+bench/bin/
+bench/results/*.in
+bench/results/benchmark.txt
+bench/results/search_k.dat
+bench/results/timing.txt

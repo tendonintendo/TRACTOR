@@ -1,0 +1,1506 @@
+\documentclass[journal]{IAENGtran}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amsfonts,amssymb}
+\usepackage{geometry}
+\usepackage{booktabs}
+\let\labelindent\relax
+\usepackage[inline]{enumitem}
+\usepackage{float}
+\usepackage{tikz}
+\usepackage{url}
+\usepackage{amsthm}
+\usepackage{algpseudocode}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\usepackage[none]{hyphenat}
+\usetikzlibrary{shapes.geometric,arrows.meta,trees,positioning,patterns}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+
+\makeatletter
+\newcommand{\localonecolumn}{\@twocolumnfalse}
+\makeatother
+
+\newtheorem{lemma}{Lemma}
+\newtheorem{theorem}{Theorem}
+\newtheorem{remark}{Remark}
+\newtheorem{corollary}{Corollary}
+
+\tikzstyle{startstop} = [rectangle, rounded corners, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=white]
+\tikzstyle{process} = [rectangle, minimum width=3cm, minimum height=1cm, text centered, draw=black, fill=white]
+\tikzstyle{arrow} = [thick,->,>=stealth]
+
+\geometry{
+    a4paper,
+    top=0.7in,
+    bottom=0.7in,
+    left=0.65in,
+    right=0.65in,
+    headheight=0.3in,
+    headsep=0.1in,
+    footskip=0.3in,
+    columnsep=0.2in
+}
+
+\setlength{\textwidth}{6.96in}   % 3.38 + 0.2 + 3.38
+\setlength{\columnwidth}{3.38in}
+
+\renewcommand{\baselinestretch}{1.0}
+\AtBeginDocument{\fontsize{10pt}{13.6pt}\selectfont}
+
+\pagenumbering{gobble}
+
+\begin{document}
+
+\title{Deterministic Isomorphic Validation of Composite Card Structures in Non-Monotonic Rank Hierarchies}
+{\hyphenpenalty=10000 \exhyphenpenalty=10000
+    \author{
+        Muhammad Rengga Putra Kuncoro%
+        \thanks{Manuscript received January 6, 2026; revised August 7, 2026. This work was supported in part by Sepuluh Nopember Institute of Technology, Surabaya, Indonesia.}%
+        \thanks{Muhammad Rengga Putra Kuncoro is an undergraduate student at Sepuluh Nopember Institute of Technology, Department of Informatics, Surabaya, Indonesia (e-mail: muhammadrenggaaputrakuncoro@gmail.com).}, 
+        and Rully Soelaiman, \textit{Member, IAENG}%
+        \thanks{Rully Soelaiman is an associate professor at Sepuluh Nopember Institute of Technology, Department of Informatics, Surabaya, Indonesia (e-mail: rully130270@gmail.com).}
+    }
+}
+\maketitle
+
+\begin{abstract}
+Verifying whether a follower's play legally matches a composite lead in multi-deck trick-taking games is generally an instance of Multiset Partitioning and Permutation Pattern Matching, both NP-hard. Prior work either restricts attention to trivial single-card rankings or treats legal-move generation as a black box, leaving the composite case without complexity guarantees. We show that arbitration in the non-monotonic, multi-deck setting is Fixed-Parameter Tractable in $n$, the number of blocks from a maximal greedy decomposition of the lead. This rests on (i) a rank-normalization transform linearizing the game's hierarchy into an integer domain, (ii) a proof that $n$ is bounded by the number of distinct card kinds in one partition, giving the attainable bounds $n \le 18$ (trump, Trump round), $n \le 12$ (one non-trump suit) and $n \le 6$ (trump, No-Trump round), and (iii) a proof that only non-trump throws require a permutation search, whose size is the multinomial coefficient of the block composition and never exceeds 2{,}772 permutations. The engine runs in $O(M^4 + n!\cdot n\cdot M)$ time for $M$ cards per player, which is FPT in $n$. Seeded benchmarks on 20{,}000 random non-trump throws give a mean matching time of $1.435\,\mu\text{s}$ and a maximum of $90.746\,\mu\text{s}$, and all ten submissions to the SPOJ judge were accepted.
+\end{abstract}
+
+\begin{IAENGkeywords}
+combinatorial optimization, fixed-parameter tractability, structural isomorphism,
+non-monotonic rank hierarchies, greedy decomposition.
+\end{IAENGkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+\IAENGPARstart{T}{he} computational modeling of multi-deck trick-taking systems
+represents a significant departure from standard card game logic. While
+traditional games rely on static and linear ordinality, complex combinatorial
+environments necessitate a transition from simple scalar comparisons to a formal
+analysis of structural topology. The primary challenge lies in the fact that the
+game state is defined not merely by card values but by a multiset structure that
+must be preserved under isomorphic mapping across player turns. This research
+addresses the fundamental hurdles of this domain: the resolution of rank
+discontinuities and the validation of structural isomorphism in high-entropy
+multi-deck environments. Fig.~\ref{fig:pipeline_overview} previews the
+end-to-end verification pipeline that Section~\ref{sec:fpt} develops formally.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/composite_lead.png}
+    \caption{End-to-end illustration of the verification pipeline for a
+    composite lead. The lead hand (top-left) and follow hand (bottom-left)
+    are each mapped through $\Phi$ into structural primitives: the lead
+    decomposes into two Singles and a Pair, while the follow decomposes into
+    a Tractor. The matching step (right) shows the Tractor undergoing
+    \textit{structural degradation} --- split into two Singles and a Pair ---
+    to satisfy the lead template isomorphically.}
+    \label{fig:pipeline_overview}
+\end{figure*}
+
+The first challenge involves the fluid nature of power hierarchies. In these
+systems, dynamic variables such as a floating Current Rank and multi-tiered
+trump partitions induce structural discontinuities in the standard sequence.
+This results in a broken hierarchy where the traditional adjacency of cards is
+severed. Without a robust method to normalize this irregular rank-space, a
+system cannot reliably verify sequential patterns because the physical distance
+between cards in a deck no longer correlates to their mathematical distance in
+the game logic. We address this via a piecewise projection function that
+linearizes the hierarchy into a normalized domain.
+
+Beyond the ranking of individual cards, a second challenge emerges during the
+execution of a ``Throw,'' which represents a composite play consisting of
+multiple simultaneous structures. When a player leads nested pairs or complex
+sequences known as Tractors, the arbitration problem evolves into a variation
+of the \textbf{Multiset Partitioning} and \textbf{Permutation Pattern Matching
+(PPM)} problems. In a generalized environment, finding a valid response that
+adheres to the lead template is NP-hard. However, within the physical
+constraints of game arbitration, we characterize this as a \textbf{Fixed-Parameter
+Tractable (FPT)} problem. The engine must determine if a follower's hand can be
+partitioned into a subset that satisfies the lead template, a task that
+approaches the complexity of a subgraph isomorphism check
+\cite{isomorphism_complexity}.
+
+Inspired by the \texttt{TRACTOR} challenge on the Sphere Online Judge (SPOJ)
+platform \cite{tractor_rules}, this paper defines a deterministic framework for
+verifying these plays. In this paper, we address the problem of determining,
+in provably bounded time, whether a follower's response is structurally
+isomorphic to a composite lead under a non-monotonic rank hierarchy. We
+propose an integrated engine that first flattens the rank hierarchy and
+subsequently decomposes complex plays into their constituent primitives,
+achieving this through a three-stage methodology:
+
+\begin{enumerate}[label=\roman*.]
+    \item \textbf{Rank Normalization:} Transforming the irregular and
+    discontinuous rank-space into a continuous integer domain ($\Phi$) to
+    enable $O(1)$ adjacency verification.
+    \item \textbf{Greedy Structural Decomposition:} Implementing a maximal
+    deconstruction engine that reduces the cardinality of the search space
+    from $M$ cards to $n$ structural blocks.
+    \item \textbf{Isomorphic Matching:} Applying a permutative search with
+    aggressive symmetry-breaking to verify structural adherence between the
+    lead requirements and the follower response.
+\end{enumerate}
+
+The primary contribution of this work is showing that this three-stage
+pipeline is a tightly bounded procedure: Sections~\ref{sssec:canonicity} and
+\ref{sssec:fpt} establish that the greedy decomposition underlying stage~ii
+produces a well-defined template, that its parameter $n$ is bounded by an
+attainable constant independent of the card count $M$ (18 for the trump
+partition, 12 for a non-trump suit), and that the permutative search of
+stage~iii is only ever executed for non-trump throws, where it examines at
+most 2{,}772 permutations rather than $12! \approx 4.79\times10^{8}$. These
+bounds are corroborated by a mean matching time of $1.435\,\mu\text{s}$ and a
+maximum of $90.746\,\mu\text{s}$ over 20{,}000 seeded random throws.
+
+\subsection{Notation and Preliminary Definitions}
+\label{sec:notation}
+Because the proposed framework relies on a dense set of symbols spanning deck
+composition, rank normalization, and complexity analysis, we summarize the
+principal notation here in narrative form, grouped by the stage of the
+pipeline in which each symbol first appears, before proceeding to the formal
+treatment in Sections~\ref{sec:intro} through \ref{sec:fpt}. This subsection
+is intended as a conceptual orientation and is not a substitute for the
+formal definitions given at first use.
+
+\textit{Cards, hands, and deck partitions.} A single card is denoted $c$,
+defined by the tuple $(r,s)$ of rank and suit; a hand or play is a multiset
+of such cards. $M$ denotes the total number of cards in a given play (lead or
+follow), while $\mathcal{H}$ denotes a player's complete hand and $C$ denotes
+the multiset of cards comprising a single composite play, or ``Throw.'' The
+round's dynamic hierarchy is governed by two designated values: the Current
+Rank $CR$, a rank elevated to a priority position for the round, and the Main
+Suit $S_m$, the designated trump suit. These two values jointly partition the
+deck into a Trump Set $\mathcal{T}$ (cards of suit $S_m$, cards of rank $CR$,
+and the Jokers) and a Natural Set $\mathcal{N}$ (all remaining cards). Within
+$\mathcal{N}$, $\mathcal{U}$ denotes a single natural, non-trump suit
+partition. When the round has no designated trump suit (a No-Trump Round),
+the corresponding partitions are written $\mathcal{T}_{\text{NT}}$ (the four
+$CR$-rank cards and the Jokers) and $\mathcal{U}_{\text{NT}}$. A \emph{card
+kind} is a (suit, rank) pair; in a two-deck game every kind occurs exactly
+twice.
+
+\textit{Rank normalization.} To make adjacency well-defined despite the
+discontinuities introduced by $CR$ and $S_m$, each card is assigned a raw
+precedence $p(c) = \mathrm{rank}(c) - 1$, and the precedence of the Current
+Rank itself is written $p_{CR} = p(CR)$. These raw values are then passed
+through the piecewise rank-normalization transform $\Phi(c)$, which maps a
+card into a contiguous integer domain for a Trump Round, or its counterpart
+$\Phi_{\text{NT}}(c)$ for a No-Trump Round. It is this normalized domain,
+rather than the raw rank, that determines whether cards are structurally
+adjacent.
+
+\textit{Structural primitives and decomposition.} A lead play establishes a
+structural configuration $\Lambda$, which the greedy decomposition procedure
+reduces to a multiset of required structural blocks $\mathcal{B}_L =
+\{b_1, \dots, b_n\}$, where $n$ is the number of blocks produced and each
+$b_i$ is an individual block (a Single, Pair, or Tractor). A Tractor's length,
+the number of consecutive pairs it comprises, is written $L$, and the
+multiplicity of a primitive is written $k$ ($k=1$ for a Single, $k=2$ for a
+Pair or Tractor). The decomposition procedure itself partitions the card
+multiset $C$ into three disjoint sets, $\mathcal{P}_T$, $\mathcal{P}_P$, and
+$\mathcal{P}_S$, corresponding to Tractor, Pair, and Single blocks
+respectively.
+
+\textit{Isomorphic matching and search.} Given a lead play $P_L$ and a
+follower's response $P_F$, the validation engine searches over permutations
+$\sigma$ of the block requirements, drawn from the Symmetric Group $S_n$ of
+degree $n$ (\textit{i.e.}, all $n!$ orderings of $\mathcal{B}_L$). For a given
+permutation, $R_j$ denotes the residual pool of follower cards remaining
+after the first $j-1$ blocks have been satisfied, and $m_k$ denotes the
+specific subset of cards consumed from $P_F$ to satisfy block $b_{\sigma(k)}$.
+These symbols recur throughout the formal existence criterion and the
+permutative search algorithm described in Section~\ref{sec:fpt}.
+
+\section{Related Work}
+The computational modeling of card games traditionally focused on state-space search and heuristic evaluation. This section situates our proposed arbitration engine relative to existing paradigms in classical trick-taking, modern multi-card environments, and generalized constraint satisfaction.
+
+\subsection{State-Space Search and Rule Monotonicity}
+Classical trick-taking games like Bridge and Skat served as early AI testbeds. Ginsberg's GIB established expert-level play through Monte Carlo simulations \cite{ginsberg1999gib}, while Buro et al.\ improved state evaluation, inference, and search for Skat \cite{trick_taking_complexity}. However, in these games every play consists of a single card. Although Skat's trump hierarchy is itself irregular, the rule-enforcement layer remained computationally trivial ($O(1)$ checks). Our work extends this by scaling rank-mapping to composite, multi-deck throws requiring isomorphism validation.
+
+\subsection{Combinatorial Multi-Card Systems}
+Climbing games such as Dou Di Zhu introduce complex multisets (tractors, sequences, and bombs). Breakthroughs in this domain, such as the DouZero framework \cite{zha2021douzero}, focused almost exclusively on reinforcement learning for strategic move selection. However, these models treated legal move generation as a ``black box'' environment rule, often relying on brute-force scripts. We isolate this bottleneck, providing a deterministic, low-latency mathematical framework that optimizes the underlying rule engine.
+
+\subsection{Formal Arbitration and Constraint Satisfaction}
+Validating if a player's hand satisfies a lead template is a variant of the Multiset Partitioning \cite{garey_johnson} and Exact Cover problems. General Game Playing (GGP) frameworks used logic programming to validate such rules across varying game states \cite{genesereth2005general}. While adaptable, GGP resolvers suffered from performance degradation in the $n!$ search spaces inherent to multi-deck combinatorial states. By exploiting domain constraints and a greedy decomposition strategy \cite{greedy_matching}, we transform this NP-hard problem into an FPT algorithm \cite{cygan2015parameterized}, achieving the sub-millisecond latency required for real-time arbitration.
+
+\section{Problem Statement}
+This section formalizes the structural constraints of Tractor (Sheng Ji) to establish a foundation for algorithmic validation. We model the deck composition, define the active rank hierarchy under the trump system, and specify the conditions required for structural equivalence between leading and following plays.
+
+Unlike conventional trick-taking games, Tractor employs a dynamic hierarchy in which card precedence depends on the selected Current Rank and Main Suit. Consequently, a hand cannot be represented solely as an ordered list of values, but rather as a collection of potential structural configurations. We therefore model play arbitration as a search for structural equivalence, transforming the 108-card double deck into a normalized priority space and characterizing legal plays through structural primitives and constrained mappings within the search space $S_n$.
+
+\subsection{Deck Composition and Bounded Multiplicity}
+The system operates on a multi-deck environment where each card $c$ is defined by the tuple $(r, s)$, representing its rank and suit respectively. In a two-deck configuration, the multiplicity of any unique card is exactly two. This bounded multiplicity is a critical constraint, as it facilitates the formation of identical pairs which serve as the fundamental building blocks for higher-order structures.
+
+\subsection{The Active Hierarchy and Trump System}
+Unlike standard trick-taking games, the rank hierarchy is dynamic and non-linear. A Current Rank $CR \in \{2, 3, \dots, 14\}$ and a Main Suit $S_m$ are designated at the start of each round. For the purpose of mathematical modeling, face cards are mapped to integer values as follows:
+
+\begin{table}[H]
+\centering
+\caption{Face Card Rank Mapping and Precedence Values}
+\label{table:face_cards}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Rank Symbol} & J & Q & K & A \\ \midrule
+\textbf{Integer Value} & 11 & 12 & 13 & 14 \\
+\textbf{Precedence $p(c)$} & 10 & 11 & 12 & 13 \\ \bottomrule
+\end{tabular}
+\vspace{4pt}
+\begin{minipage}{\columnwidth}
+\footnotesize $^\dagger$ The precedence function is defined as $p(c) = \text{rank}(c) - 1$
+for all cards, yielding $p(c) \in \{1, \dots, 13\}$ (see Sec.~\ref{sec:notation}). Number cards $2$--$10$ map
+directly to $p(c) \in \{1, \dots, 9\}$. This 1-indexed domain ensures the
+$\Phi$-mapping produces a contiguous normalized range and is the basis for
+the 12-residual count in Lemma~\ref{lemma:bound}.
+\end{minipage}
+\end{table}
+The designation of $CR$ and $S_m$ partitions the deck into two primary sets:
+\begin{itemize}
+    \item \textbf{Trump Set ($\mathcal{T}$):} Includes all cards of suit $S_m$, all cards of rank $CR$ regardless of suit, and the supreme trumps (Jokers).
+    \item \textbf{Natural Set ($\mathcal{N}$):} Includes all remaining cards, organized by their respective suits.
+\end{itemize}
+
+A critical aspect of this system is \textit{Rank Displacement}. The $CR$ is extracted from its natural sequence and elevated to a priority position within $\mathcal{T}$ \cite{tractor_rules}. This elevation creates a structural discontinuity in the remaining ranks. For instance, if $CR=11$ (Jack), then the ranks 10 and 12 become logically adjacent. 
+
+\subsection{Structural Primitives: Pairs and Tractors}
+The game recognizes three levels of structural complexity, each defined by its multiplicity and adjacency requirements.
+
+\begin{enumerate}
+    \item \textbf{Singles ($k=1$):} Any individual card $c \in \mathcal{C}$.
+    \item \textbf{Pairs ($k=2$):} A set of two identical cards $P = \{c_1, c_2\}$ such that $rank(c_1) = rank(c_2)$ and $suit(c_1) = suit(c_2)$.
+    \item \textbf{Tractors ($L \ge 2, k=2$):} A sequence of $L$ pairs. 
+\end{enumerate}
+
+Formally, we define a Tractor $T$ as a collection of cards that must satisfy a strict homogeneity constraint \cite{tractor_rules}. Let $S(c)$ be a function returning the suit of card $c$, and let $\mathcal{T}$ be the Trump set. A Tractor $T$ of length $L$ is valid if and only if:
+\[ \forall c_i, c_j \in T, \quad (c_i, c_j \in \mathcal{T}) \lor (S(c_i) = S(c_j) = \mathcal{U}) \]
+where $\mathcal{U}$ is a specific natural suit. Furthermore, the set of unique transformed ranks $\{\Phi(c) \mid c \in T\}$ must form a contiguous integer interval:
+\[ \{ \Phi(c) \mid c \in T \} = \{x, x+1, \dots, x+L-1\} \]
+
+\subsection{Composite Structural Sets (The Throw)}
+In a game of Tractor (Sheng Ji), a "Throw" is defined as an \textit{atomic composite move} comprising a multi-set of cards $C$ \cite{tractor_rules}. Unlike standard moves, a Throw is a batch operation where the entire set must be confined to a single logical partition of the deck to maintain suit-integrity constraints. Formally, $C$ is a valid composite structure if and only if:
+\[ C \subseteq \mathcal{T} \quad \lor \quad \exists \mathcal{U} \in \{\spadesuit, \heartsuit, \clubsuit, \diamondsuit\} : C \subseteq \mathcal{U} \]
+where $\mathcal{T}$ is the Trump set and $\mathcal{U}$ is a natural suit partition. 
+
+From a validation perspective, a Throw represents a \textit{compound requirement template}. While it is played as a single unit, the underlying verification engine must treat it as a collection of independent structural blocks $\mathcal{B}_L$ that the follower must match isomorphically. This introduces a complexity spike, as the engine must verify not just the existence of the cards, but the adherence to the internal structural density (pairs and sequences) within the batch.
+
+\subsection{Isomorphic Adherence and Structural Constraint Mapping}
+
+The central governing principle of Tractor arbitration is the requirement of \textbf{isomorphic adherence}. When a lead player executes a play $P_L$, they do not merely play cards; they establish a formal structural configuration $\Lambda$ composed of specific blocks, such as Singles, Pairs, or $n \times L$ Tractors. Any subsequent play $P_F$ by a follower is subject to a strict validation algorithm: if the player's hand $\mathcal{H}$ contains the requisite structures to match the configuration $\Lambda$, they are legally compelled to play them.
+
+The computational complexity of this validation arises from the non-unique nature of hand partitioning. A single hand can often be decomposed into multiple valid multisets of blocks. Consequently, the arbitration algorithm must determine if \textit{any} valid partition $\mathcal{P} \subseteq \mathcal{H}$ exists such that $\mathcal{P}$ is isomorphic to $\Lambda$. This can be formalized as a constrained search problem within the symmetric group $S_n$, where the objective is to find a mapping that satisfies the lead's structural demands while respecting the finite resource constraints of the follower's hand.
+
+\subsubsection{Structural Degradation and Hierarchical Enforcement}
+
+A critical component of this isomorphism is the concept of \textbf{structural degradation}. A follower possessing high-order structures may satisfy lower-order requirements by "breaking" those structures to match the configuration $\Lambda$. This ensures that a player cannot withhold specific cards simply because they are part of a superior formation. Common examples, illustrated in Fig.~\ref{fig:isomorphic_adherence}, include:
+\begin{itemize}
+    \item A \textbf{Tractor} of length $L=2$ (two consecutive pairs) being decomposed into two independent \textbf{Pairs} to satisfy a lead requiring $2 \times \text{Pair}$.
+    \item A \textbf{Pair} being degraded into two \textbf{Singles} to satisfy a lead of $2 \times \text{Single}$.
+    \item A long \textbf{Tractor} ($L=3$) being partitioned into a shorter \textbf{Tractor} ($L=2$) and a residual \textbf{Pair}.
+\end{itemize}
+
+Crucially, this system enforces a strict unidirectional hierarchy. While a higher-order structure can always be treated as a collection of its constituent lower-order parts, the inverse is strictly prohibited. Two independent Singles cannot be synthesized to satisfy a Pair requirement, nor can two non-consecutive Pairs be combined to satisfy a Tractor requirement. This enforcement preserves the strategic scarcity of high-density structures, forcing players to "spend" their most valuable configurations when challenged by an equivalent or lower-order lead. This logic effectively treats the hand as a collection of atomic units that can be fragmented but never upgraded, maintaining the integrity of the structural hierarchy throughout the game.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    block/.style={rectangle, draw, rounded corners=1.5pt,
+                  fill=white, text width=2.6cm,
+                  minimum height=0.9cm, text centered, inner sep=3pt},
+    failblock/.style={rectangle, draw, dashed, fill=white,
+                      text width=2.6cm, minimum height=0.9cm,
+                      text centered, inner sep=3pt, rounded corners=1.5pt},
+    arr/.style={-{Latex[length=3pt,width=2.5pt]}, thin},
+    darr/.style={-{Latex[length=3pt,width=2.5pt]}, thin, dashed}
+]
+
+%% Left column: conforming case
+\node[block] (leadA) at (-2.2, 0)   {Lead $P_L$:\\$2 \times$ Pair};
+\node[block] (follA) at (-2.2, -2)  {Follow $P_F$:\\Tractor ($L=2$)};
+\node[block, fill=black, text=white] (okA) at (-2.2, -4)
+    {\textbf{Conforming}\\(degradation)};
+\draw[arr]  (leadA) -- (follA) node[midway, right, font=\scriptsize] {template};
+\draw[arr]  (follA) -- (okA)   node[midway, right, font=\scriptsize] {split $\rightarrow$ 2 Pairs};
+
+%% Right column: non-conforming case
+\node[block] (leadB) at (2.2, 0)   {Lead $P_L$:\\$1 \times$ Pair};
+\node[block] (follB) at (2.2, -2)  {Follow $P_F$:\\2 Singles only};
+\node[failblock]     (failB) at (2.2, -4)
+    {\textbf{Non-conforming}\\(no synthesis)};
+\draw[arr]  (leadB) -- (follB) node[midway, right, font=\scriptsize] {template};
+\draw[darr] (follB) -- (failB) node[midway, right, font=\scriptsize] {$\nexists$ valid partition};
+
+\end{tikzpicture}
+\caption{Isomorphic adherence: the conforming case (left) shows a Tractor
+degrading into two Pairs to satisfy a $2 \times \text{Pair}$ template.
+The non-conforming case (right) shows that two Singles cannot be synthesised
+into a Pair, illustrating the strict unidirectionality of structural degradation.}
+\label{fig:isomorphic_adherence}
+\end{figure}
+
+By framing hand validation through this decomposition lens, the algorithm
+ensures that players are held to their highest structural obligations. If the
+condition fails for all permutations $\sigma \in S_n$, it indicates that no
+valid interpretation of the hand can satisfy the lead template, resulting in a
+non-conforming play.
+
+\section{Methodology}
+\label{sec:fpt}
+Our methodology addresses the complexity of multi-deck arbitration through a
+three-stage pipeline, illustrated in Fig.~\ref{fig:verification_pipeline}:
+rank linearization, greedy structural decomposition, and permutative search.
+This staged design is necessitated by the fact that standard integer
+comparisons are no longer valid in games with dynamic hierarchies. By
+re-indexing the deck through the rank-mapping transform $\Phi$, the system
+neutralizes the structural discontinuities caused by the Current Rank and
+Trump partitions, allowing the engine to treat a fragmented hierarchy as a
+synthetic monotonic sequence.
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=1.8cm,
+    startstop/.style={draw, rectangle, rounded corners, fill=white,
+                      text=black, font=\bfseries, minimum width=4cm,
+                      minimum height=0.8cm, align=center},
+    process/.style={draw, rectangle, fill=white, text=black,
+                    minimum width=4cm, minimum height=0.8cm, align=center},
+    arrow/.style={thick, ->, >=stealth}
+]
+\node (in)   [startstop]               {Raw Play $(P_L, P_F)$};
+\node (phi)  [process, below of=in]    {Rank Mapping $\Phi(c)$};
+\node (dec)  [process, below of=phi]   {Greedy Decomposition ($\mathcal{B}_L$)};
+\node (perm) [process, below of=dec]   {Permutative Search ($S_n$)};
+\node (val)  [startstop, below of=perm]{Conformity Result};
+\draw [arrow] (in)   -- (phi);
+\draw [arrow] (phi)  -- (dec);
+\draw [arrow] (dec)  -- (perm);
+\draw [arrow] (perm) -- (val);
+\end{tikzpicture}
+\caption{The verification pipeline from input to trick arbitration}
+\label{fig:verification_pipeline}
+\end{figure}
+
+
+The second stage of our methodology moves from individual card values to the decomposition of the lead's template. When evaluating a Throw, the system treats the lead play as a structural requirement that the follower must satisfy, which requires searching for a valid partition of the follower's hand -- a task structurally akin to the Exact Cover problem of Garey and Johnson \cite{garey_johnson}. Rather than generating all card-level permutations directly \cite{knuth_taocp}, the engine works in the normalized rank domain to identify candidate primitives (singles, pairs, and tractors) that can be matched against the lead's requirements.
+
+To manage the exponential search space of a multi-deck hand, the engine employs a greedy partitioning algorithm that prioritizes the largest and most complex structures first, such as long sequential tractors, before filling remaining requirements with simpler primitives. This ensures that the follower's response is architecturally identical to the lead template, solving the structural equivalence problem without the cost of a full graph-isomorphism check \cite{isomorphism_complexity}.
+
+By interleaving these two processes, the system maintains logical integrity despite the high entropy of the multi-deck environment: the engine first flattens the rank-space to enable adjacency checks, then applies greedy deconstruction to verify structural isomorphism. This dual-layered approach provides a rigorous mathematical basis for validating legal plays and determining trick dominance in real time. Sections~\ref{sssec:canonicity} and \ref{sssec:fpt} establish formally that this greedy strategy is well-defined, that it places every card kind in exactly one block, and that the resulting block count is bounded by a small constant.
+
+\subsection{The Rank-Mapping Transformation $\Phi(c)$}
+To facilitate constant-time adjacency verification in a discontinuous
+rank-space, we define a transformation function $\Phi: C \to \mathbb{Z}^{+}$.
+This mapping projects each card $c$ into a normalized integer domain where
+sequential structural primitives (Tractors) can be identified via simple
+arithmetic. The function is defined for all cards in all game modes,
+covering both Trump rounds and No-Trump rounds.
+
+\subsubsection{Mathematical Formalization}
+Recall the raw precedence $p(c) = \text{rank}(c) - 1$ introduced in
+Section~\ref{sec:notation} and Table~\ref{table:face_cards}, yielding
+$p(c) \in \{1, \dots, 13\}$, with number cards $2$--$10$ mapping to
+$p(c) \in \{1, \dots, 9\}$. The correction term $p_{CR} = p(CR)$
+denotes the precedence of the Current Rank.
+
+The transformation is defined piecewise across three cases based on the
+active game mode and the card's partition membership:
+
+\begin{enumerate}
+    \item \textbf{Trump Round ($S_m$ active) --- Trump Set $\mathcal{T}$:}
+    \begin{itemize}
+        \item \textit{Supreme Trumps (Jokers):}
+              $\Phi(c) = 28$ if $c$ is the Red Joker;
+              $\Phi(c) = 27$ if $c$ is the Black Joker.
+        \item \textit{$CR$ Parity:} $\Phi(c) = 26$ if $suit(c) = S_m$;
+              $\Phi(c) = 25$ otherwise. These two slots elevate the
+              Current Rank above all natural main-suit cards.
+        \item \textit{Main Suit Residuals:}
+              $\Phi(c) = p(c) + 12 - \mathbb{1}[p(c) > p_{CR}]$,
+              mapping the 12 remaining main-suit ranks into $\{13,
+              \dots, 24\}$ after displacing $CR$.
+    \end{itemize}
+
+    \item \textbf{Trump Round ($S_m$ active) --- Natural Set $\mathcal{N}$:}
+    \begin{itemize}
+        \item \textit{Natural Adjacency:}
+              $\Phi(c) = p(c) - \mathbb{1}[p(c) > p_{CR}]$,
+              mapping the 12 remaining natural ranks into $\{1, \dots, 12\}$
+              after displacing $CR$ from its natural position.
+    \end{itemize}
+
+    \item \textbf{No-Trump Round ($S_m$ inactive):}
+    \begin{itemize}
+        \item \textit{Supreme Trumps (Jokers):}
+              $\Phi_{\text{NT}}(c) = 16$ if $c$ is the Red Joker;
+              $\Phi_{\text{NT}}(c) = 15$ if $c$ is the Black Joker.
+        \item \textit{Current Rank:} $\Phi_{\text{NT}}(c) = 14$ for every
+              $CR$-rank card, regardless of suit. Even without a Main
+              Suit, the four $CR$-rank cards remain trumps and occupy a
+              single tier above the natural ranks.
+        \item \textit{Natural Ranks:}
+              $\Phi_{\text{NT}}(c) = p(c) - \mathbb{1}[p(c) > p_{CR}]$,
+              yielding $\Phi_{\text{NT}}(c) \in \{1, \dots, 12\}$, exactly
+              as for the natural suits of a Trump round.
+    \end{itemize}
+\end{enumerate}
+
+In the No-Trump case the trump partition $\mathcal{T}_{\text{NT}}$ contains
+only the four $CR$-rank cards and the two Jokers. The value 13 is
+deliberately left unused, so a pair of Aces (value 12) is never adjacent to
+a $CR$ pair (value 14), consistent with the rule that a tractor cannot mix
+trump and non-trump cards. Several distinct card kinds may share one $\Phi$
+value: the three off-suit $CR$ kinds share $\Phi=25$ in a Trump round, and
+the four $CR$ kinds share $\Phi_{\text{NT}}=14$ in a No-Trump round. Pairs,
+however, are always formed from two copies of the \emph{same} kind. The full
+range of $\Phi$ values across both game modes is summarized in
+Table~\ref{table:phi_ranges}.
+
+\begin{table}[H]
+\centering
+\caption{Normalized $\Phi$ Value Ranges by Card Category}
+\label{table:phi_ranges}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{}llcc@{}}
+\toprule
+\textbf{Mode} & \textbf{Card Category} & \textbf{$\Phi$ Range} &
+\textbf{Kinds per value} \\ \midrule
+Trump   & Natural suits $\mathcal{N}$      & $1$--$12$   & 3 \\
+Trump   & Main suit residuals              & $13$--$24$  & 1 \\
+Trump   & $CR$, non-main suit              & $25$        & 3 \\
+Trump   & $CR$, main suit                  & $26$        & 1 \\
+Trump   & Jokers (Black, Red)              & $27$--$28$  & 1 \\ \addlinespace
+No-Trump & Natural suits $\mathcal{U}_{\text{NT}}$ & $1$--$12$   & 4 \\
+No-Trump & $CR$, any suit                  & $14$        & 4 \\
+No-Trump & Jokers (Black, Red)             & $15$--$16$  & 1 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Algorithmic Implementation}
+The following algorithm implements $\Phi$ for both game modes,
+ensuring $O(1)$ adjacency verification across suit boundaries and
+rank displacements. The \texttt{isTrumpRound} flag selects between
+the Trump and No-Trump branches; within the Trump branch, card
+membership is resolved by sequential identity checks.
+
+\begin{center}
+\begin{minipage}{\columnwidth}
+\setlength{\hsize}{\textwidth}\localonecolumn
+\begin{algorithm}[H]
+\caption[\footnotesize Rank Normalization $\Phi(c)$]
+        {\footnotesize Rank Normalization $\Phi(c)$}
+\label{alg:rank_norm}
+\footnotesize
+\SetAlgoLined
+\DontPrintSemicolon
+\setlength{\algomargin}{0.8em}
+\SetInd{0.3em}{0.5em}
+
+\KwIn{Card $c$, Current Rank $CR$, Main Suit $S_m$,
+      Boolean \texttt{isTrumpRound}}
+\KwOut{Normalized rank value $\Phi(c) \in \mathbb{Z}^{+}$}
+\BlankLine
+$p      \leftarrow \text{precedence}(c.rank)$\;
+$p_{CR} \leftarrow \text{precedence}(CR)$\;
+\BlankLine
+\uIf{\texttt{isTrumpRound}}{
+    \tcp{Trump Round: resolve partition membership}
+    \uIf{$c.suit \in \{\text{`R'}, \text{`B'}\}$}{
+        \Return $c.suit = \text{`R'}\ ?\ 28 : 27$
+    }
+    \uElseIf{$c.rank = CR$}{
+        \Return $c.suit = S_m\ ?\ 26 : 25$
+    }
+    \uElseIf{$c.suit = S_m$}{
+        \tcp{Main suit residual with CR displacement}
+        \Return $p + 12 - (p > p_{CR}\ ?\ 1 : 0)$
+    }
+    \Else{
+        \tcp{Natural suit in Trump Round}
+        \Return $p - (p > p_{CR}\ ?\ 1 : 0)$
+    }
+}
+\Else{
+    \tcp{No-Trump Round: $\Phi_{\text{NT}}$}
+    \uIf{$c.suit = \text{`R'}$}{\Return $16$}
+    \uIf{$c.suit = \text{`B'}$}{\Return $15$}
+    \uIf{$c.rank = CR$}{\Return $14$}
+    \Return $p - (p > p_{CR}\ ?\ 1 : 0)$\;
+}
+\end{algorithm}
+\end{minipage}
+\end{center}
+
+\subsection{Maximal Structural Decomposition}
+The validation of a composite play, often referred to as a ``Throw,'' requires the reduction of a multiset of cards $C$ into its most significant structural components. This is achieved through a Greedy Descending Decomposition algorithm, a method predicated on the observation that higher-order primitives represent the most constrained elements of the play. As noted in \emph{Introduction to Algorithms} by Cormen et al., a greedy approach is viable when the problem exhibits the ``greedy-choice property,'' where a locally optimal choice, in this case selecting the largest possible structure, contributes to a globally consistent partition \cite{greedy_matching}. 
+
+
+
+This methodology is necessitated by the unidirectional recursive nature of the structural matching problem. In multi-deck environments, the hierarchy of primitives is strictly non-invertible. While a higher-order primitive can be logically decomposed to satisfy lower-order requirements during the validation phase, such as a tractor being treated as individual pairs or singles, the inverse is logically impossible. A collection of disparate singles cannot be synthesized to fulfill a sequence requirement. Therefore, the lead template must be defined by its maximal possible primitives to establish the absolute ``upper bound'' of structural strictness for the trick.
+
+By prioritizing the extraction of tractors, then pairs, and finally singles, the system manages the overhead inherent in generating all permutations of a player's hand \cite{knuth_taocp}. This descending approach ensures that the most complex structural dependencies are resolved first, which is critical when the underlying game state approaches the complexity of a graph isomorphism check \cite{isomorphism_complexity}. By isolating the maximal structures, the engine can verify that the follower's response is not only of sufficient power but is architecturally identical to the lead template. This maintains the logical integrity of the arbitration process even as the rank-space fluctuates.
+
+Formally, the decomposition partitions $C$ into three disjoint sets:
+\[ C = \mathcal{P}_{T} \cup \mathcal{P}_{P} \cup \mathcal{P}_{S} \]
+
+The algorithm executes the following procedural steps:
+The decomposition works on card \emph{kinds} rather than on card positions. Each kind present in $C$ is recorded with its $\Phi$ value, its group (``trump'' for trump cards, otherwise its suit), and its number of copies. A value $v$ \emph{has a pair} in group $g$ if some kind of group $g$ with value $v$ still has two copies. The algorithm executes the following procedural steps:
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Tractor Extraction ($\mathcal{P}_{T}$):} For every value that has a pair, compute the length of the run of consecutive values ending at it that all have a pair in the same group. Select the longest run, breaking ties by the highest value, as the rules of the game prescribe \cite{tractor_rules}. A run of $L \ge 2$ values is recorded as a Tractor of $2L$ cards, and one pair at each of its values is removed from the pool. Repeat until no run of at least two values remains.
+
+    \item \textbf{Pair Identification ($\mathcal{P}_{P}$):} Every kind that still has two copies is recorded as an independent Pair.
+
+    \item \textbf{Singular Residuals ($\mathcal{P}_{S}$):} All remaining cards are recorded as Singles.
+\end{enumerate}
+
+Working on kinds is necessary. A scan over cards sorted by $\Phi$ fails whenever several kinds share a value. For example, with Main Suit $\heartsuit$ and $CR=7$, the cards $\heartsuit A\,\heartsuit A\,\spadesuit 7\,\spadesuit 7\,\heartsuit 7\,\heartsuit 7$ form a Tractor (values 24, 25, 26). Adding one $\diamondsuit 7$ (also value 25) yields the sorted order $\heartsuit A\,\heartsuit A\,\spadesuit 7\,\spadesuit 7\,\diamondsuit 7\,\heartsuit 7\,\heartsuit 7$ or $\heartsuit A\,\heartsuit A\,\diamondsuit 7\,\spadesuit 7\,\spadesuit 7\,\heartsuit 7\,\heartsuit 7$, so the $\diamondsuit 7$ always separates two pairs that should be adjacent. Sorting by value also does not guarantee that the two copies of a kind are adjacent, \textit{e.g.}\ $\spadesuit 7\,\clubsuit 7\,\spadesuit 7\,\clubsuit 7$, all of value 25.
+
+\subsubsection{Decomposition as Search Space Reduction}
+By extracting the largest blocks first, the system keeps the cardinality $n$ of the requirement multiset $\mathcal{B}_L$ small. Since the downstream search examines the distinct orderings of $\mathcal{B}_L$, merging pairs into tractors directly reduces that search, while the matching phase keeps the flexibility to degrade these large blocks when the follower's resources are fragmented.
+
+\subsubsection{Canonicity of the Greedy Decomposition}
+\label{sssec:canonicity}
+Before the parameter $n$ can be bounded and fed into the permutative search
+of Section~\ref{sssec:fpt}, it must be established that Algorithm~2 produces
+a \emph{unique} block multiset $\mathcal{B}_L$ for a given card multiset $C$,
+so that $n$ is a property of the play rather than of incidental
+implementation choices such as the input order of the cards.
+
+\begin{lemma}[Well-Definedness of the Greedy Decomposition]
+\label{lemma:canonicity}
+For a fixed card multiset $C$, Algorithm~2 produces the same block multiset
+$\mathcal{B}_L$ regardless of the order in which the cards of $C$ are given.
+Moreover, every card kind present in $C$ lies in exactly one block of
+$\mathcal{B}_L$.
+\end{lemma}
+
+\begin{proof}
+Algorithm~2 reads $C$ only through the list of kinds with their values,
+groups, and copy counts, which does not depend on the input order. In
+Phase~1, every step selects the longest run, with ties broken by the highest
+top value. Two distinct runs of the same length in the same group with the
+same top value cover the same set of values, so the recorded tractor length
+and the number of remaining pairs per value are the same whichever
+run is chosen. Tied runs in different groups use disjoint kinds, so
+extracting one leaves the other intact and it is extracted in a later step.
+Hence the multiset of recorded tractor lengths is determined by $C$. Phases~2 and~3 count multiplicities and involve no
+choice. For the second claim, every pair consumed in Phases~1 and~2 consists
+of both copies of one kind. If both copies of a kind occur in $C$, they are
+consumed together either in Phase~1 or in Phase~2. Otherwise the single copy
+becomes a Single. Thus no kind is split across two blocks.
+\end{proof}
+
+\begin{remark}
+Lemma~\ref{lemma:canonicity} justifies treating $\mathcal{B}_L$, and hence
+$n$, as a function of $C$. The second claim is what the block bound of
+Lemma~\ref{lemma:bound} relies on. Note that $\Phi$ is \emph{not} injective
+on kinds within a partition (Table~\ref{table:phi_ranges}), so a
+position-based scan over cards sorted by $\Phi$ would not satisfy either
+claim.
+\end{remark}
+
+\subsubsection{Algorithmic Implementation}
+The extraction process maintains, for each card kind, the number of copies
+still available, so that no card is assigned to multiple blocks. Phase~1
+repeatedly extracts the longest run of paired values (ties broken by the
+highest value), ensuring that Tractors are prioritized over independent
+Pairs and Singles. Phase~2 then records every kind with two remaining
+copies as a Pair, and Phase~3 counts whatever remains as Singles.
+
+\begin{center}
+\begin{minipage}{\columnwidth} 
+\setlength{\hsize}{\textwidth}\localonecolumn
+\begin{algorithm}[H]
+\caption[\footnotesize Greedy Block Extraction]{\footnotesize Greedy Block Extraction (\texttt{getStructure})}
+\label{alg:greedy_extraction}
+\footnotesize
+\SetAlgoLined
+\DontPrintSemicolon
+
+\setlength{\algomargin}{0.8em}
+\SetInd{0.3em}{0.5em}
+
+\KwIn{Card multiset $C$ with $M$ cards}
+\KwOut{Structural Template $\mathcal{B}_L$}
+
+\BlankLine
+$K \leftarrow$ list of kinds in $C$ with value, group, and copy count\;
+$paired \leftarrow 0$\;
+
+\tcp{Phase 1: Tractor Extraction ($L \ge 2$ pairs)}
+\Repeat{$L^* < 2$}{
+    $(L^*, v^*, g^*) \leftarrow$ longest run of paired values in one group of $K$, ties by highest top value $v^*$\;
+    \If{$L^* \ge 2$}{
+        Add Tractor of $2L^*$ cards to $\mathcal{B}_L$\;
+        Remove one pair at each value $v^*-L^*+1, \dots, v^*$ of group $g^*$\;
+        $paired \leftarrow paired + 2L^*$\;
+    }
+}
+
+\BlankLine
+\tcp{Phase 2: Pair Identification}
+\ForEach{kind $\kappa \in K$ with $count(\kappa) \ge 2$}{
+    Increment Pair count in $\mathcal{B}_L$; $paired \leftarrow paired + 2$\;
+}
+
+\BlankLine
+\tcp{Phase 3: Singular Residuals}
+Singles in $\mathcal{B}_L$ $\leftarrow M - paired$\;
+
+\Return $\mathcal{B}_L$
+\end{algorithm}
+\end{minipage}
+\end{center}
+
+\subsection{Systemic Isomorphic Validation}
+
+Following the lead's play $P_L$, the system generates a multiset of required structural blocks $\mathcal{B}_L = \{b_1, b_2, \dots, b_n\}$ via maximal decomposition. The validation of the follower's play $P_F$ is modeled as a search for a valid structural mapping. This problem is closely related to Permutation Pattern Matching (PPM), where the objective is to determine if a pattern permutation exists within a larger text permutation. Bose, Buss, and Lubiw showed that PPM is NP-complete in general, while a separable pattern can be matched in polynomial time \cite{bose1998ppm}. Jel\'inek and Kyn\v{c}l showed that PPM remains NP-complete even when the pattern and text are restricted to small permutation classes \cite{ppm}. In the context of Tractor, $P_F$ represents the multiset of cards which the system must attempt to partition to satisfy the pattern $\mathcal{B}_L$.
+
+The complexity of this matching task is non-uniform and highly dependent on the density of the hand. While practical graph-isomorphism testers perform efficiently on average, Dawar and Khan show how to construct, from random 3-XOR formulas, graphs that are as hard for practical isomorphism testers as the hardest known benchmarks \cite{hard_examples_gi}. In Tractor, by contrast, the bounded deck multiplicity keeps the number of blocks small, and Section~\ref{sssec:fpt} shows that the number of block orderings actually examined is at most 2{,}772.
+
+\subsubsection*{Formal Existence Criterion}
+
+A play $P_F$ is isomorphically adherent to $P_L$ if and only if there exists at least one permutation of the required blocks $\sigma(\mathcal{B}_L)$ that can be successfully mapped to the cards in $P_F$. This is treated as a specialized case of the Graph Isomorphism (GI) problem, using a piece-patching approach in which substructures are matched against a target hand, following the general strategy of the PPP-Technique proposed by Alhashmi for large random graphs \cite{ppp}. Formally, $P_F$ is valid if:
+
+\[ \exists \sigma \in S_n : \forall j \in \{1, \dots, n\}, \quad \text{Match}(b_{\sigma(j)}, R_j) \neq \emptyset \]
+
+where:
+\begin{itemize}
+    \item $S_n$ is the \textbf{Symmetric Group} of degree $n$, representing the set of all $n!$ possible permutations of the lead's structural blocks.
+    \item $b_{\sigma(j)}$ is the $j$-th structural block (\textit{e.g.}, a Tractor of length 3) under the specific permutation $\sigma$.
+    \item $R_j = P_F \setminus \bigcup_{k=1}^{j-1} m_k$ is the residual pool of cards remaining in the follower's hand after the first $j-1$ blocks have been satisfied.
+    \item $m_k$ is the specific subset of cards consumed from $P_F$ to satisfy block $b_{\sigma(k)}$.
+\end{itemize}
+
+By iterating through $S_n$, the algorithm ensures that if there is any possible way to ``slice'' the follower's hand to match the lead's template, it will be found. This methodology mirrors the piece-patching technique \cite{ppp} by iteratively satisfying localized structural constraints to resolve the global isomorphic state. To mitigate the exponential overhead associated with hard instances \cite{hard_examples_gi}, the engine employs greedy decomposition to prioritize the largest structural blocks, and enumerates only the distinct orderings of the block multiset, whose number is the multinomial coefficient of Corollary~\ref{cor:multinomial} rather than $n!$. If the condition fails for all $\sigma \in S_n$, the play is non-conforming, as no structural interpretation of the follower's hand satisfies the lead.
+
+\subsubsection*{The Permutative Search Algorithm}
+
+The \texttt{sameStructure} engine serves as a non-deterministic arbitration layer designed to resolve structural ambiguity through a recursive backtracking search over the Symmetric Group $S_n$. Unlike traditional greedy matchers, which may fail due to premature resource commitment (\textit{e.g.}, an early allocation of a pair that inadvertently breaks a potential longer primitive), this algorithm treats the follower's hand as a fluid resource pool. As illustrated in the permutative existence-check search tree (Fig.~\ref{fig:validation_engine}), the system explores various orderings $\sigma$ of the lead requirements $\{b_1, \dots, b_n\}$, ensuring every possible interpretation of the follower's cards is evaluated. This approach is fundamentally defined by \textit{structural degradation} (Fig.~\ref{fig:validation_engine}): complex, higher-order primitives such as tractors are dynamically decomposed to satisfy simpler requirements only when an exact match is unavailable. Because a fixed greedy order can fail where another order succeeds (Lemma~\ref{lemma:firstfit}), the search over orderings is what makes the engine robust.
+
+% Remove the global tikzstyle definitions for 'startstop', 'process', 'arrow'
+% from your preamble before using this figure, or rename them — they conflict
+% with the local styles below. Also add to preamble if not already present:
+%   \usetikzlibrary{shapes.geometric, arrows.meta, trees, positioning}
+
+\begin{figure}[t]
+\centering
+
+%% ── Panel (a) ────────────────────────────────────────────────────────────────
+\begin{tikzpicture}[
+  font=\scriptsize,
+  every node/.style={font=\scriptsize},
+  level 1/.style={sibling distance=28mm, level distance=11mm},
+  level 2/.style={sibling distance=14mm, level distance=11mm},
+  level 3/.style={sibling distance=14mm, level distance=10mm},
+  level 4/.style={sibling distance=14mm, level distance=10mm},
+  edge from parent/.style={draw, -{Latex[length=2pt,width=2pt]}, thin},
+  vbox/.style={rectangle, draw, rounded corners=1.5pt,
+               fill=white, minimum width=18mm, minimum height=5.5mm,
+               text centered, inner sep=2pt},
+  passbox/.style={rectangle, draw, rounded corners=1.5pt,
+                  fill=black, text=white,
+                  minimum width=15mm, minimum height=5.5mm,
+                  text centered, inner sep=2pt},
+  failbox/.style={rectangle, draw, dashed, fill=white,
+                  minimum width=15mm, minimum height=5.5mm,
+                  text centered, inner sep=2pt, rounded corners=1.5pt},
+  dotnode/.style={circle, fill=black, inner sep=1.5pt, text=white}
+]
+\node[vbox] {$\sigma \in S_n$}
+  child { node[vbox] {$\sigma_1{:}(b_1,b_2,b_3)$}
+    child { node[vbox] {Match $b_1$}
+      child { node[vbox] {Match $b_2$}
+        child { node[passbox] {\textbf{Valid}} }
+      }
+    }
+  }
+  child { node[vbox] {$\sigma_2{:}(b_1,b_3,b_2)$}
+    child { node[vbox] {Match $b_1$}
+      child { node[vbox] {Match $b_3$}
+        child { node[failbox] {$\emptyset$ Fail} }
+      }
+    }
+  }
+  child { node[dotnode] {$\cdots$} };
+\end{tikzpicture}
+
+\vspace{4pt}
+\footnotesize\textbf{(a)} Permutative search over $S_n$
+
+\vspace{8pt}
+
+%% ── Panel (b) ────────────────────────────────────────────────────────────────
+\begin{tikzpicture}[
+  font=\scriptsize,
+  every node/.style={font=\scriptsize},
+  node distance=7mm,
+  pbox/.style={rectangle, draw, rounded corners=1.5pt,
+               fill=white, text width=28mm,
+               minimum height=6mm, text centered, inner sep=2pt},
+  lbox/.style={rectangle, draw, rounded corners=1.5pt,
+               fill=black, text=white, text width=24mm,
+               minimum height=6mm, text centered, inner sep=2pt},
+  fbox/.style={rectangle, draw, dashed, fill=white,
+               text width=22mm, minimum height=6mm,
+               text centered, inner sep=2pt, rounded corners=1.5pt},
+  arr/.style={-{Latex[length=3pt,width=2.5pt]}, thin},
+  lbl/.style={font=\tiny, inner sep=1pt}
+]
+\node[pbox] (req)   {Require $b_i$\\(Tractor/Pair/Single)};
+\node[lbox, below=of req]   (exact) {Exact match consumed};
+\node[pbox, below=of exact] (deg)   {Degrade: consume\\from higher primitive};
+\node[lbox, below=of deg]   (frag)  {Fragment returned\\to pool};
+\node[fbox, right=10mm of deg] (back)  {Backtrack:\\reset pool,\\try $\sigma{+}1$};
+
+\draw[arr] (req)   -- node[lbl, right] {exact available} (exact);
+\draw[arr] (exact) -- node[lbl, right] {satisfied} (deg);
+\draw[arr] (deg)   -- node[lbl, right] {primitive exists} (frag);
+\draw[arr] (deg)   -- node[lbl, above] {none} (back);
+\draw[arr] (req.east) to[out=0, in=90, looseness=1.1]
+           node[lbl, right, xshift=0.5mm] {no exact match} (deg.north east);
+\end{tikzpicture}
+
+\vspace{4pt}
+\footnotesize\textbf{(b)} Block-level matching for a single $b_i$
+
+\caption{Combined view of the isomorphic validation engine.
+\textbf{(a)}~The permutative search explores all orderings $\sigma \in S_n$
+of the lead template; branches that fail to satisfy any block are pruned
+immediately, while the first fully-matched ordering returns Valid.
+\textbf{(b)}~Within each permutation, matching block $b_i$ first attempts an
+exact match; if unavailable, the engine degrades a higher-order primitive and
+returns the residual fragment to the pool. If no sufficient primitive exists,
+the current permutation is abandoned and the pool is reset.}
+\label{fig:validation_engine}
+\end{figure}
+
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Search Space and Permutation Reset:} The algorithm iterates through permutations of the lead's template $\mathcal{B}_L$. For each new permutation $\sigma \in S_n$, the follower's card pool is fully restored to its original state. This ensures that every ordering of requirements, ranging from most specific structures like Tractors to most general ones like Singles, is tested against a complete resource set.
+    
+    \item \textbf{Recursive Structural Degradation:} The core matching logic is inherently recursive. To satisfy a block $b_i$, the system executes a prioritized search:
+    \begin{itemize}
+        \item \textbf{Exact Match:} If the current pool $P_F$ contains a primitive identical to $b_i$ in both count and rank continuity, it is consumed immediately to minimize search depth.
+        \item \textbf{Degradation (Recursive Case):} If an exact match is missing, the system attempts to break down a higher order primitive. For example, a Pair requirement may be satisfied by extracting two cards from a Tractor. The consumed cards are removed from the active pool and the remaining fragments are returned as lower order residuals.
+        \item \textbf{Base Case (Singularization):} Any requirement can ultimately be satisfied by the base case of $k=1$, provided the follower has sufficient card volume within the suit partition.
+    \end{itemize}
+
+    \item \textbf{Failure and Global Backtracking:} If a specific block $b_i$ cannot be satisfied under the current permutation $\sigma$, the algorithm terminates that branch. It resets the follower's hand to its full initial state and proceeds to the next permutation $\sigma+1$ in the search space. This mimics the piece patching methodology \cite{ppp} by re-evaluating the global configuration when a local match fails.
+    
+    \item \textbf{Existence Check:} If any branch of the recursion successfully satisfies all $n$ requirements, the existence criterion is met. At this point the play is marked as Conforming and the search terminates immediately.
+\end{enumerate}
+
+\subsubsection*{Conformity Failure}
+If the algorithm iterates through every $\sigma \in S_n$ and fails to find a single valid mapping, the play is deemed Non-Conforming. This result implies that no structural interpretation of $P_F$ can satisfy the lead's template. In this state, the follower is disqualified from winning the trick, regardless of the rank values ($\Phi$) of the cards played. This approach ensures that the "shape" of the play is treated as a hard logical constraint before any honor-based resolution occurs.
+
+The function \texttt{sameStructure} iterates through these levels to confirm that $P_F$ is a valid isomorphic representation of $P_L$. If the system determines that a follower's hand could have satisfied a higher-priority structural match but failed to do so, the play is flagged as non-conforming, and the player is excluded from the dominance resolution for that trick.
+\subsubsection{Algorithmic Implementation}
+The following procedure represents the core logic of the \texttt{sameStructure} engine. It sorts the lead blocks in ascending order and then applies \texttt{next\_permutation}, which, starting from the ascending order, visits every distinct ordering of the block multiset exactly once \cite{knuth_taocp}. A descending start would terminate after a single ordering.
+
+\begin{center}
+\begin{minipage}{\columnwidth} 
+\setlength{\hsize}{\textwidth}\localonecolumn
+\begin{algorithm}[H]
+\caption[\footnotesize Permutative Matching]{\footnotesize Permutative Matching Engine (\texttt{sameStructure})}
+\label{alg:samestructure}
+\footnotesize
+\SetAlgoLined
+\DontPrintSemicolon
+
+\setlength{\algomargin}{1em} 
+\SetInd{0.3em}{0.5em}
+
+\KwIn{Lead Template $\mathcal{B}_L$, Follower Template $\mathcal{B}_F$}
+\KwOut{Boolean (Structural Conformance)}
+\BlankLine
+$\Sigma \leftarrow \text{Linearize}(\mathcal{B}_L)$ \tcp*{Combines Tractors, Pairs, and Singles}
+Sort $\Sigma$ in ascending order (lexicographically first permutation)\;
+\BlankLine
+\Repeat{next permutation of $\Sigma$ does not exist}{
+    $(T_{pool}, P_{pool}, S_{pool}) \leftarrow \text{ResetResources}(\mathcal{B}_F)$\;
+    $match \leftarrow true$\;
+    \ForEach{$need \in \Sigma$}{
+        \uIf{$need \ge 4$}{
+            \tcp{Attempt to satisfy requirement from follower tractors}
+            \If{$\neg$ \text{ConsumeFromTractors}($T_{pool}, need$)}{$match \leftarrow false$; \textbf{break}}
+        }
+        \uElseIf{$need == 2$}{
+            \uIf{$P_{pool} > 0$}{$P_{pool} \leftarrow P_{pool} - 2$}
+            \uElseIf{\text{ConsumeFromTractors}($T_{pool}, 2$)}{
+                \textbf{continue}
+            }
+            \uElse{$match \leftarrow false$; \textbf{break}}
+        }
+        \uElse{
+            \uIf{$S_{pool} > 0$}{$S_{pool} \leftarrow S_{pool} - 1$}
+            \uElseIf{$P_{pool} > 0$}{$P_{pool} \leftarrow P_{pool} - 1$}
+            \uElseIf{\text{ConsumeFromTractors}($T_{pool}, 1$)}{
+                \textbf{continue}
+            }
+            \uElse{$match \leftarrow false$; \textbf{break}}
+        }
+    }
+    \If{$match$}{\Return \textbf{true}}
+}
+\Return \textbf{false}
+\end{algorithm}
+\end{minipage}
+\end{center}
+
+\subsubsection{Hierarchical Resource Extraction}
+
+The matching engine relies on a secondary subroutine,
+\texttt{ConsumeFromTractors}, to manage the degradation of
+higher-order primitives during validation. Whenever the follower
+cannot satisfy a structural requirement using exact matches from the
+current pool of Singles or Pairs, the engine recursively extracts the
+required cards from an existing Tractor in accordance with the
+degradation hierarchy established in
+Fig.~\ref{fig:isomorphic_adherence}. This mechanism ensures that
+players remain bound by their highest structural obligations while
+preserving the rule that structures may only be fragmented, never
+synthesized.
+
+The function implements a deterministic First-Fit strategy by scanning
+the available tractors in their greedy decomposition order and
+fragmenting the first tractor whose remaining length is at least the
+requested requirement. Once a suitable tractor is found, the required
+number of cards is deducted from its remaining length, and the search
+continues using the updated resource pool. If no tractor of sufficient
+length exists, the requirement cannot be satisfied through structural
+degradation and the current search branch terminates unsuccessfully.
+
+Unlike an optimal resource-allocation strategy, First-Fit does not
+attempt to minimize fragmentation or preserve any particular witness
+for a fixed processing order. Instead, overall correctness is achieved
+at the level of Algorithm~3: every permutation of the leader's
+structural blocks is exhaustively examined, allowing alternative
+processing orders to compensate for suboptimal local fragmentation
+choices (Lemma~\ref{lemma:firstfit}). The role of
+\texttt{ConsumeFromTractors} is therefore to provide a deterministic
+degradation policy within each search branch, while completeness is
+guaranteed by exhaustive permutation search rather than by the
+fragmentation heuristic itself.
+
+By modifying tractor lengths in-place within each search branch, the
+algorithm maintains an accurate representation of the follower's
+residual structural resources. This stateful bookkeeping is
+particularly important in composite Throws, where multiple independent
+requirements compete for a shared pool of higher-order structures and
+each consumption affects the resources available to satisfy subsequent
+requirements.
+
+\begin{center}
+\begin{minipage}{\columnwidth} 
+\setlength{\hsize}{\textwidth}\localonecolumn
+\begin{algorithm}[H]
+\caption[\footnotesize Resource Fragmentation]{\footnotesize Resource Fragmentation (\texttt{ConsumeFromTractors})}
+\label{alg:fragmentation}
+\footnotesize
+\SetAlgoLined
+\DontPrintSemicolon
+
+\setlength{\algomargin}{0.8em}
+\SetInd{0.3em}{0.5em}
+
+\KwIn{Tractor Pool $T$ (stored in decomposition order); Requirement $n_{req}$}
+\KwOut{Boolean (Success)}
+\BlankLine
+
+\ForEach{$T_j \in T$ \tcp*{First-Fit: first tractor with sufficient remaining length}}{
+    \If{$length(T_j) \ge n_{req}$}{
+        $length(T_j) \leftarrow length(T_j)-n_{req}$\;
+        \Return \textbf{true}\;
+    }
+}
+
+\Return \textbf{false} \tcp*{No tractor can satisfy the requirement}
+
+\end{algorithm}
+\end{minipage}
+\end{center}
+
+\subsubsection{Pruning and Symmetry Breaking}
+Two mechanisms limit the work of Algorithm~\ref{alg:samestructure}. First,
+the \texttt{break} inside the requirement loop abandons an ordering as soon
+as one requirement fails, and the outer loop stops at the first successful
+ordering. Second, because $\Sigma$ is a multiset and \texttt{next\_permutation}
+skips orderings that differ only by exchanging equal blocks, interchangeable
+blocks are never permuted among themselves. This is the symmetry breaking
+quantified in Corollary~\ref{cor:multinomial}.
+
+\subsection{Complexity Characterization}
+\label{sssec:fpt}
+To formally establish the tractability of the validation engine,
+we parameterize the problem by $n$, the number of structural blocks
+produced by maximal greedy decomposition, and prove that $n$ is
+bounded by a structural constant of the game domain independent
+of the total card count $M$.
+
+\begin{lemma}
+\label{lemma:bound}
+The number of structural blocks $n$ produced by the greedy decomposition of
+any valid lead $C$ is bounded by the number of distinct card kinds in its
+partition. Specifically:
+\begin{equation}
+    n \leq
+    \begin{cases}
+        18 & \scriptstyle C \subseteq \mathcal{T},\ \text{Trump Round} \\
+        12 & \scriptstyle C \subseteq \mathcal{U},\ \text{either round} \\
+        6  & \scriptstyle C \subseteq \mathcal{T}_{\text{NT}},\ \text{No-Trump Round}
+    \end{cases}
+\end{equation}
+and all three bounds are attained.
+\end{lemma}
+
+\begin{proof}
+By Lemma~\ref{lemma:canonicity}, every card kind present in $C$ lies in
+exactly one block, and every block contains at least one kind. Hence $n$ is
+at most the number of distinct kinds in the partition of $C$ (a lead is
+always confined to one partition, Section~III-D).
+
+\textbf{Trump Round, trump partition $\mathcal{T}$:} the 12 main-suit
+residual kinds ($\Phi \in \{13,\dots,24\}$), the 3 off-suit $CR$ kinds (all
+with $\Phi = 25$), the main-suit $CR$ kind ($\Phi = 26$), and the two
+Jokers ($\Phi \in \{27, 28\}$), giving $12 + 3 + 1 + 2 = 18$ kinds. Note
+that $\mathcal{T}$ has only 16 distinct $\Phi$ values. Counting values
+instead of kinds undercounts $n$, because the three off-suit $CR$ kinds can
+appear as three separate Singles.
+
+\textbf{Natural suit $\mathcal{U}$ (either round):} 13 ranks minus the
+displaced $CR$, giving 12 kinds.
+
+\textbf{No-Trump Round, trump partition $\mathcal{T}_{\text{NT}}$:} the four
+$CR$ kinds ($\Phi_{\text{NT}} = 14$) and the two Jokers, giving 6 kinds.
+
+Each bound is attained by a lead containing exactly one copy of every kind in
+its partition. Such a lead contains no pair, so every card becomes a Single,
+and its size (18, 12, or 6 cards) does not exceed the 25 cards held by a
+player.
+\end{proof}
+
+\begin{remark}
+The trump bound of 18 never enters the permutative search, as
+Lemma~\ref{lemma:cases} shows: trump throws never invoke
+\texttt{sameStructure}. The bound that matters for the permutative search is
+therefore $n \le 12$.
+\end{remark}
+
+\begin{lemma}[Only Non-Trump Throws Are Searched]
+\label{lemma:cases}
+Algorithm~\ref{alg:samestructure} examines more than one ordering only when
+the lead is a non-trump Throw. In that case the number of distinct orderings
+satisfies $n!/(k_1!\cdots k_r!) \le 2{,}772$, where $k_1, \dots, k_r$ are the
+multiplicities of the distinct block sizes in $\mathcal{B}_L$.
+\end{lemma}
+
+\begin{proof}
+If the lead is not a Throw, $\mathcal{B}_L$ consists of one block and there
+is a single ordering. If the lead is a trump Throw, the arbitration routine
+declares the leader the winner without calling \texttt{sameStructure}, since
+no follower can beat an all-trump Throw \cite{tractor_rules}. The remaining
+case is a non-trump Throw from one natural suit, which contains 12 kinds,
+each present zero, one, or two times. Exhaustive enumeration of all
+$3^{12} = 531{,}441$ such card multisets, decomposed with the implemented
+\texttt{getStructure}, shows that the maximum of $n!/(k_1!\cdots k_r!)$ is
+2{,}772.
+\end{proof}
+
+The value 2{,}772 is attained, for example, with Main Suit $\heartsuit$ and
+$CR = 7$, by the 19-card lead
+$\spadesuit$2\,2\,3\,3\,4\,5\,5\,6\,8\,8\,9\,T\,T\,J\,Q\,Q\,K\,A\,A, which
+decomposes into one Tractor ($\spadesuit$2233), five Pairs, and five Singles,
+so that $n = 11$ and $11!/(1!\,5!\,5!) = 2{,}772$, far below
+$11! = 39{,}916{,}800$. For comparison, if trump Throws were not excluded, the
+worst trump composition (one Tractor of length 2, six Pairs, nine Singles)
+would give $16!/(1!\,6!\,9!) = 80{,}080$ orderings. Because a leader plays
+exactly 25 cards per round, the per-trick maximum cannot be reached on every
+trick. Maximizing over all splits of 25 cards into tricks shows that a
+follower is subjected to at most 2{,}778 orderings per round, attained by a
+19-card and a 6-card trick.
+
+\begin{lemma}[First-Fit Does Not Restrict Completeness for Tractor Requirements]
+\label{lemma:firstfit}
+Let $b_1, \dots, b_m$ be the lead blocks of size at least 4, and let
+$R = (R_1, \dots, R_t)$ be the lengths of the follower's tractors. If there
+is an assignment $f : \{1,\dots,m\} \to \{1,\dots,t\}$ with
+$\sum_{f(i)=j} b_i \le R_j$ for every $j$, then some ordering of
+$b_1, \dots, b_m$ is fully satisfied by the First-Fit rule of
+\texttt{ConsumeFromTractors}.
+\end{lemma}
+
+\begin{proof}
+Order the blocks by their target tractor under $f$: first all blocks with
+$f(i)=1$, then all blocks with $f(i)=2$, and so on. We maintain the
+invariant that, before a block with target $j$ is processed, the
+unprocessed blocks admit an assignment to tractors of index at least $j$
+that fits within the remaining lengths. Initially $f$ is such an assignment.
+When block $b$ with target $j$ is processed, $R_j \ge b$, so First-Fit finds
+a tractor of index $i \le j$ with sufficient length. If $i = j$, the blocks
+still assigned to $j$ continue to fit. If $i < j$, no unprocessed block is
+assigned to $i$, because all blocks with smaller targets have been
+processed. So consuming from $i$ affects no other block, and $R_j$ is
+unchanged. The invariant is preserved, and by induction every block is
+satisfied.
+\end{proof}
+
+The ordering constructed in this proof is a member of the multiset
+permutations of $\mathcal{B}_L$, and Algorithm~\ref{alg:samestructure}
+enumerates all of them. Hence First-Fit never causes a false rejection for
+tractor requirements. Requirements of size 1 and 2 are served with a fixed
+priority (follower Singles or Pairs before fragmenting a Tractor), which
+follows the direction of degradation, since free Singles and Pairs cannot
+serve larger requirements.
+
+\begin{theorem}[Fixed-Parameter Tractability]
+\label{thm:fpt}
+Arbitration of a trick with $M$ cards per player and $n$ lead blocks runs in
+$O(M^4 + n! \cdot n \cdot M)$ time. Hence structural validation is
+Fixed-Parameter Tractable with parameter $n$ in both Trump and No-Trump
+rounds.
+\end{theorem}
+
+\begin{proof}
+Let $K \le M$ be the number of distinct kinds and $t \le M/4$ the number of
+follower tractors. Sorting costs $O(M \log M)$. Building the kind list costs
+$O(M K)$. One run-length computation costs $O(M K)$, and Phase~1 of
+Algorithm~2 extracts at most $M/4$ tractors, each requiring $K$ run-length
+computations, for $O(M^2 K^2) \subseteq O(M^4)$ in total. Locating the
+follower's honor card has the same bound. Algorithm~\ref{alg:samestructure}
+examines $P \le n!$ orderings, each costing $O(n \cdot t)$ for the
+requirements plus $O(n)$ for \texttt{next\_permutation}, giving
+$O(n! \cdot n \cdot M)$. A problem is FPT with respect to $k$ if it is
+solvable in time $f(k)\cdot\mathrm{poly}(|x|)$ for a computable $f$
+\cite{cygan2015parameterized}. With $f(n) = n! \cdot n$ we have
+$O(M^4 + f(n)\cdot M) \subseteq O(f(n)\cdot M^4)$.
+\end{proof}
+
+\begin{theorem}[Exactness of the Ordering Search]
+\label{thm:correctness}
+Algorithm~\ref{alg:samestructure} returns \textbf{true} if and only if some
+distinct ordering $\sigma$ of $\mathcal{B}_L$ is fully satisfied from the
+follower's template under the consumption rules of Algorithms~3--4.
+\end{theorem}
+
+\begin{proof}
+For each ordering the follower pools are reset, and the blocks are processed
+in that order with the stated rules, so $match$ at the end of an iteration
+equals the predicate ``$\sigma$ is fully satisfied''. The algorithm returns
+\textbf{true} only when this predicate holds (soundness). Since $\Sigma$ is
+sorted ascending before the loop, \texttt{next\_permutation} generates every
+distinct ordering exactly once before returning \textbf{false}
+\cite{knuth_taocp}. So if a satisfying ordering exists, it is reached unless
+an earlier one already succeeded (completeness over orderings).
+\end{proof}
+
+\begin{remark}
+Theorem~\ref{thm:correctness} and Lemma~\ref{lemma:firstfit} together show
+that the search neither skips an ordering nor loses a valid tractor
+assignment because of the First-Fit rule. The fixed priority for size-1 and
+size-2 requirements is not covered by a formal proof here. Its correctness,
+together with the end-to-end behavior of the simulator, is validated
+empirically by acceptance on all hidden test data of the SPOJ problem
+(Section~\ref{sec:spoj}).
+\end{remark}
+
+\begin{corollary}[Multinomial Refinement of the Search Space]
+\label{cor:multinomial}
+Let $\mathcal{B}_L$ contain $r$ distinct block sizes with multiplicities
+$k_1, \dots, k_r$ such that $\sum_{i=1}^r k_i = n$. Then
+Algorithm~\ref{alg:samestructure} examines at most
+\[
+\binom{n}{k_1,\, k_2,\, \dots,\, k_r} = \frac{n!}{k_1! \, k_2! \cdots k_r!}
+\]
+orderings, rather than $n!$.
+\end{corollary}
+
+\begin{proof}
+The requirement loop depends only on the \emph{size} of each block, so two
+permutations of $\Sigma$ that differ by exchanging equal entries are the same
+sequence. \texttt{next\_permutation} on a sorted multiset generates each
+distinct sequence exactly once, and the distinct sequences correspond to the
+cosets of the Young subgroup $S_{k_1} \times \cdots \times S_{k_r} \le S_n$
+\cite{sagan2001symmetric}. Their number is the multinomial coefficient, which
+equals $n!$ only when all $k_i = 1$.
+\end{proof}
+
+\begin{remark}
+Corollary~\ref{cor:multinomial} separates the theoretical $n!$ ceiling of
+Theorem~\ref{thm:fpt} from the cost actually observed in
+Section~\ref{sec:empirical}. For example, twelve Singles ($n = 12$, $r=1$)
+give $12!/12! = 1$ ordering, while the worst non-trump composition gives
+2{,}772 (Lemma~\ref{lemma:cases}), compared with $12! \approx 4.79 \times
+10^{8}$.
+\end{remark}
+
+\begin{corollary}
+\label{cor:notrump}
+The structural validation problem remains FPT in No-Trump rounds. The block
+bounds are $n \le 12$ for a natural suit and $n \le 6$ for
+$\mathcal{T}_{\text{NT}}$. Since trump Throws are not searched, the
+search bound of Lemma~\ref{lemma:cases} (2{,}772 orderings) applies
+unchanged.
+\end{corollary}
+
+\begin{remark}
+The rank ceiling established in Lemma~\ref{lemma:bound} is the mechanism by
+which the engine avoids combinatorial explosion. As $M$ grows toward 25
+cards, $n$ does not grow proportionally: with only 12 kinds per natural suit,
+large leads necessarily contain pairs, which are merged into tractors. This
+asymmetry between $M$ and $n$ distinguishes the proposed engine from naive
+card-level backtracking in $O(M!)$ time.
+\end{remark}
+
+\section{Experimental Results and Analysis}
+This section evaluates the engine empirically. We first compare the
+theoretical search spaces of the proposed engine and of naive card-level
+backtracking, then report controlled local measurements of the block-count
+distribution, the permutative search cost, and constructed extreme inputs,
+and finally report whole-program timing and the online judge results. All
+local inputs follow the rules of the game: cards are drawn from the 108-card
+double deck (each kind at most twice), a lead comes from a single partition,
+and every follower plays as many cards as the leader.
+
+\subsection{Theoretical Comparative Analysis}
+Table~\ref{tab:comparison} contrasts the proposed engine with a naive model
+that backtracks over card-level permutations. Moving from card-level
+permutations ($M!$) to block-level orderings ($n!$) reduces the theoretical
+search space from $25! \approx 1.55\times10^{25}$ to at most
+$18! \approx 6.40\times10^{15}$ for any lead (Lemma~\ref{lemma:bound}), about
+9 orders of magnitude. The bound that applies to an executed search is much
+smaller. Only non-trump Throws are searched, so $n \le 12$ and
+$12! \approx 4.79\times10^{8}$. The multinomial refinement
+(Corollary~\ref{cor:multinomial}) then limits the orderings actually examined
+to 2{,}772 (Lemma~\ref{lemma:cases}), about 22 orders of magnitude below the
+naive model.
+
+\begin{table}[h]
+\centering
+\caption{Theoretical Search Space ($M \le 25$)}
+\label{tab:comparison}
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Metric} & \textbf{Naive Model} & \textbf{Proposed Engine} \\ \midrule
+Complexity & $O(M!)$ & $O(M^4 + n!\cdot n\cdot M)$ \\
+Search domain & $M \le 25$ cards & $n \le 18$ blocks \\
+Space, any lead & $25! \approx 1.55 \times 10^{25}$ & $18! \approx 6.40 \times 10^{15}$ \\
+Space, searched leads & --- & $12! \approx 4.79 \times 10^{8}$ \\
+Orderings examined & --- & $\le 2{,}772$ \\
+Rank projection & Identity & Piecewise $\Phi(c)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Empirical Computational Analysis}
+\label{sec:empirical}
+All local measurements call the functions of the submitted implementation
+directly. The programs were compiled with \texttt{g++ -O2 -static
+-std=c++17} (g++ 16.2.0, MSYS2) and run on a single core of an Intel Core
+i5-13450HX with 16\,GB of memory under Windows~11. Random generation uses
+\texttt{std::mt19937} with the fixed seed 42, so block and permutation
+counts are exactly reproducible. Times are measured with
+\texttt{std::chrono::steady\_clock} at nanosecond resolution and averaged
+over repeated calls, and they vary slightly between runs. Following common
+practice in competitive programming \cite{halim_cp4}, we assume roughly
+$10^8$ simple operations per second when converting times to operation
+counts. The local experiments focus on non-trump leads, because by
+Lemma~\ref{lemma:cases} only non-trump Throws reach the permutative search.
+
+\subsubsection{Distribution of the Block Count}
+We generated 20{,}000 random non-trump leads. For each lead, the Main Suit
+(including No-Trump) and $CR$ were chosen at random, the lead's suit was
+chosen among the non-trump suits, and the lead size was drawn uniformly from
+1 to 24 cards (the size of a natural suit). Fig.~\ref{fig:blocks_histogram}
+shows the distribution of the block count $n$ produced by
+\texttt{getStructure}. The largest observed value is $n = 12$, matching the
+natural-suit bound of Lemma~\ref{lemma:bound}. Most leads have between 5 and
+10 blocks, and $n = 12$ is rare (125 leads) because it requires all 12 kinds
+of the suit to appear as separate blocks.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=5cm,
+    ybar, bar width=7pt,
+    xlabel={Number of blocks $n$}, ylabel={Frequency},
+    xtick=data, ymin=0, ymax=3100,
+    nodes near coords, nodes near coords style={font=\tiny, rotate=90, anchor=west},
+    tick label style={font=\scriptsize}, label style={font=\footnotesize}]
+\addplot[fill=gray!60] coordinates {
+  (1,1717) (2,1139) (3,1698) (4,1501) (5,2036) (6,2222)
+  (7,2674) (8,2655) (9,2215) (10,1390) (11,628) (12,125)};
+\end{axis}
+\end{tikzpicture}
+\caption{Frequency of block counts $n$ over 20{,}000 random non-trump leads
+(seed 42). No lead exceeds the natural-suit bound $n \le 12$.}
+\label{fig:blocks_histogram}
+\end{figure}
+
+\subsubsection{Cost of the Permutative Search}
+We generated 20{,}000 random pairs of a non-trump Throw (2 to 24 cards, at
+least two blocks) and an all-trump follow of the same size. Only such
+followers are compared with \texttt{sameStructure} against a non-trump
+Throw. For each pair we recorded the number of orderings examined before the
+search stopped, and the mean time of one \texttt{sameStructure} call over 50
+repetitions. Table~\ref{table:search_cost} and Fig.~\ref{fig:latency_vs_n}
+group the results by $n$, and Table~\ref{table:latency_summary} gives the
+overall distribution. In total, 7{,}950 of the 20{,}000 follows matched the
+lead structure.
+
+\begin{table}[t]
+\centering
+\caption{Permutative Search Cost by Block Count ($N = 20{,}000$)}
+\label{table:search_cost}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{\textbf{Orderings examined}} & \multicolumn{2}{c}{\textbf{Time ($\mu$s)}} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+$n$ & \textbf{Count} & \textbf{Mean} & \textbf{Max} & \textbf{Mean} & \textbf{Max} \\ \midrule
+2  & 1{,}302 & 1.23   & 2       & 0.011 & 0.268 \\
+3  & 1{,}949 & 3.15   & 6       & 0.028 & 0.648 \\
+4  & 1{,}753 & 4.91   & 24      & 0.043 & 0.404 \\
+5  & 2{,}323 & 17.79  & 60      & 0.154 & 2.510 \\
+6  & 2{,}409 & 35.03  & 180     & 0.309 & 5.378 \\
+7  & 2{,}844 & 88.66  & 420     & 0.824 & 5.934 \\
+8  & 2{,}793 & 161.95 & 1{,}120 & 1.591 & 16.064 \\
+9  & 2{,}332 & 289.78 & 2{,}520 & 3.283 & 58.590 \\
+10 & 1{,}542 & 352.93 & 2{,}520 & 4.925 & 79.382 \\
+11 & 635     & 420.10 & 2{,}772 & 7.678 & 90.746 \\
+12 & 118     & 224.44 & 924     & 4.548 & 32.024 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Distribution of the Time of One \texttt{sameStructure} Call
+($N = 20{,}000$, Intel Core i5-13450HX)}
+\label{table:latency_summary}
+\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Statistic} & \textbf{Value ($\mu$s)} \\ \midrule
+Mean                & 1.435 \\
+Median (P50)        & 0.056 \\
+P95                 & 6.312 \\
+P99                 & 19.886 \\
+Observed maximum    & 90.746 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=5cm,
+    ymode=log, xlabel={Number of blocks $n$}, ylabel={Time ($\mu$s)},
+    xtick={2,...,12}, legend pos=north west, legend style={font=\scriptsize},
+    tick label style={font=\scriptsize}, label style={font=\footnotesize}, grid=major]
+\addplot[mark=*, thick] coordinates {
+  (2,0.0110707) (3,0.0279189) (4,0.0431432) (5,0.153915) (6,0.308585)
+  (7,0.823551) (8,1.59105) (9,3.28342) (10,4.92466) (11,7.67808) (12,4.54807)};
+\addlegendentry{Mean}
+\addplot[mark=square*, dashed] coordinates {
+  (2,0.268) (3,0.648) (4,0.404) (5,2.51) (6,5.378)
+  (7,5.934) (8,16.064) (9,58.59) (10,79.382) (11,90.746) (12,32.024)};
+\addlegendentry{Maximum}
+\end{axis}
+\end{tikzpicture}
+\caption{Mean and maximum time of one \texttt{sameStructure} call as a
+function of the block count $n$ (20{,}000 random non-trump Throws against
+all-trump follows).}
+\label{fig:latency_vs_n}
+\end{figure}
+
+The maximum number of orderings examined is 2{,}772, exactly the bound of
+Lemma~\ref{lemma:cases}. Time grows with the number of orderings examined, at
+about 9 to 20\,ns per ordering for groups averaging at least 10 orderings.
+The number of orderings is not determined by $n$ alone. At $n = 12$, both
+the mean and the maximum (924) are lower than at $n = 11$, because a
+12-block lead from one suit must contain many Singles, so its multiset has
+many equal elements. This is precisely the behavior predicted by
+Corollary~\ref{cor:multinomial}: the cost is governed by the multinomial
+coefficient of the block composition, not by $n!$.
+
+\subsubsection{Extreme Inputs}
+Two inputs were constructed at the two ends of the range of orderings, with
+Main Suit $\heartsuit$ and $CR = 7$. The first is the 19-card lead of
+Section~\ref{sssec:fpt} ($n = 11$, 2{,}772 orderings), paired with the
+all-trump follow
+$\heartsuit$2\,2\,3\,4\,4\,5\,6\,6\,8\,9\,9\,T\,J\,J\,Q\,K\,K\,A\,7,
+which contains no tractor, so every ordering fails and all of them must be
+examined. The second is a 12-card lead of Singles
+$\spadesuit$2\,3\,4\,5\,6\,8\,9\,T\,J\,Q\,K\,A ($n = 12$) against 12
+$\heartsuit$ Singles. Table~\ref{table:adversarial} reports the mean over
+2{,}000 repetitions.
+
+\begin{table}[t]
+\centering
+\caption{Extreme Inputs (Mean over 2{,}000 Repetitions)}
+\label{table:adversarial}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrcr@{}}
+\toprule
+\textbf{Input} & $M$ & $n$ & \textbf{Orderings} & \textbf{Examined} &
+\textbf{Match} & \textbf{Time ($\mu$s)} \\ \midrule
+Max.\ orderings & 19 & 11 & 2{,}772 & 2{,}772 & No  & 45.096 \\
+Twelve Singles  & 12 & 12 & 1       & 1       & Yes & 0.020 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+The first input requires about 16\,ns per ordering. The second has the
+larger $n$ but needs only one ordering and finishes in $0.020\,\mu\text{s}$.
+A large block count therefore does not by itself cause a combinatorial
+explosion, and analysis based on $n!$ greatly overestimates the actual cost.
+
+\subsubsection{Whole-Program Timing}
+The complete simulator was run on two input files of 1{,}000 test cases
+each, five times per file, including process start-up and I/O. The first
+file repeats the sample input of the problem 1{,}000 times and took
+0.023--0.091\,s (median 0.052\,s). The second repeats a heavy two-trick round
+1{,}000 times: in the first trick the leader plays the 19-card lead above, one
+follower plays the all-trump follow that fails on all 2{,}772 orderings, and
+the other two followers play 19 clubs and 19 diamonds. In the second trick
+the leader plays a 6-card trump Throw. This file took 0.070--0.081\,s
+(median 0.078\,s), \textit{i.e.}\ about $78\,\mu\text{s}$ per heavy round.
+Under the $10^8$ operations-per-second assumption, this corresponds to
+roughly 7{,}800 operations per round, so the 1-second limit accommodates
+more than 12{,}000 heavy rounds.
+
+\subsection{Online Judge Performance and Resource Consumption}
+\label{sec:spoj}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/submissions.png}
+    \caption{SPOJ submission log for problem TRACTOR (ten submissions, all accepted).}
+    \label{fig:submissions}
+\end{figure*}
+
+To validate correctness, the implementation was submitted ten times to SPOJ
+for the TRACTOR problem \cite{tractor_rules} (language C++ 4.3.2, time limit
+1\,s, memory limit 1{,}536\,MB), as shown in Fig.~\ref{fig:submissions}. All
+ten submissions were accepted, \textit{i.e.}\ the output matched the expected
+output on every hidden test case. The results are summarized in
+Table~\ref{table:spoj_performance}.
+
+\begin{table}[t]
+\centering
+\caption{SPOJ Submission Summary ($N = 10$)}
+\label{table:spoj_performance}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Metric} & \textbf{Observed} & \textbf{Limit} \\ \midrule
+Submissions accepted & 10 of 10 & --- \\
+Execution time & 0.00\,s (all) & 1\,s \\
+Memory, minimum & 316\,KB & 1{,}536\,MB \\
+Memory, maximum & 536\,KB & 1{,}536\,MB \\ \bottomrule
+\end{tabular}
+\end{table}
+
+SPOJ reports execution time with a resolution of 0.01\,s, so every
+submission ran in under 0.01\,s on the hidden data. Memory ranged from 316\,KB
+(six of ten submissions) to 536\,KB. The variation comes from the judging
+server, since the same program was submitted each time and all data
+structures are fixed-size arrays of at most 30 elements. Two limitations
+apply. The judge's timing resolution hides differences below 0.01\,s, which
+is why the local measurements above are needed. The hidden test cases are
+not public, so correctness is established with respect to that test data
+rather than to every possible game.
+
+\section{Conclusion}
+This research establishes a deterministic framework for validating composite
+structural plays in multi-deck trick-taking games. By formalizing arbitration
+as a constrained multiset partitioning problem, we showed that it is
+Fixed-Parameter Tractable with parameter $n$, the number of structural blocks
+produced by greedy decomposition, running in $O(M^4 + n!\cdot n\cdot M)$
+time. The three components of the engine each contribute to this result.
+First, the piecewise mapping $\Phi$ linearizes the non-monotonic hierarchy,
+enabling $O(1)$ adjacency checks, while decomposition works on card kinds
+because several kinds share a $\Phi$ value. Second, the greedy decomposition
+is well-defined (Lemma~\ref{lemma:canonicity}) and places every card kind in
+exactly one block, which bounds $n$ by the number of kinds in a partition:
+$n \le 18$ for trumps in a Trump round, $n \le 12$ for a natural suit, and
+$n \le 6$ for trumps in a No-Trump round, all attainable
+(Lemma~\ref{lemma:bound}). Third, the permutative search enumerates each
+distinct ordering of the block multiset exactly once
+(Theorem~\ref{thm:correctness}), First-Fit fragmentation loses no valid
+tractor assignment (Lemma~\ref{lemma:firstfit}), and, because only
+non-trump Throws are searched, at most 2{,}772 orderings are ever examined
+(Lemma~\ref{lemma:cases}, Corollary~\ref{cor:multinomial}).
+
+Controlled, seeded measurements confirm these bounds. Over 20{,}000 random
+non-trump Throws, one \texttt{sameStructure} call takes $1.435\,\mu\text{s}$
+on average and at most $90.746\,\mu\text{s}$. The largest number of orderings
+examined equals the theoretical bound of 2{,}772, and the extreme input that
+forces all 2{,}772 orderings completes in $45.096\,\mu\text{s}$. The complete
+simulator was accepted in all ten submissions to SPOJ, with a recorded time of
+0.00\,s and at most 536\,KB of memory.
+
+Several directions remain open. The fixed priority used for Single and Pair
+requirements is validated empirically but not yet proven correct. A formal
+proof, or a characterization of the follower templates for which it is exact,
+would complete the correctness argument. We also aim to integrate the $\Phi$
+transform and the bounded search into high-throughput reinforcement learning
+environments such as DouZero \cite{zha2021douzero}, and to examine whether
+similar FPT characterizations apply to other games with irregular trump
+hierarchies such as Skat \cite{trick_taking_complexity}.
+
+\begin{thebibliography}{18}
+\bibitem{isomorphism_complexity}
+S. Fortin, ``The graph isomorphism problem,'' Dept.\ of Computing Science, University of Alberta, Edmonton, AB, Canada, Tech.\ Rep.\ TR 96-20, 1996.
+
+\bibitem{tractor_rules}
+Sphere Online Judge, ``TRACTOR -- Game Simulator,'' problem 5157. [Online]. Available: \url{https://www.spoj.com/problems/TRACTOR/}
+
+\bibitem{ginsberg1999gib}
+M. L. Ginsberg, ``GIB: Steps toward an expert-level bridge-playing program,'' in \emph{Proc. 16th Int. Joint Conf. Artificial Intelligence (IJCAI)}, 1999, pp. 584--592.
+
+\bibitem{trick_taking_complexity}
+M. Buro, J. R. Long, T. Furtak, and N. Sturtevant, ``Improving state evaluation, inference, and search in trick-based card games,'' in \emph{Proc. 21st Int. Joint Conf. Artificial Intelligence (IJCAI)}, 2009, pp. 1407--1412.
+
+\bibitem{zha2021douzero}
+D. Zha, J. Xie, W. Ma, S. Zhang, X. Lian, X. Hu, and J. Liu, ``DouZero: Mastering DouDizhu with self-play deep reinforcement learning,'' in \emph{Proc. 38th Int. Conf. Machine Learning (ICML)}, PMLR vol. 139, 2021, pp. 12333--12344.
+
+\bibitem{garey_johnson}
+M. R. Garey and D. S. Johnson, \emph{Computers and Intractability: A Guide to the Theory of NP-Completeness}. San Francisco, CA, USA: W. H. Freeman, 1979.
+
+\bibitem{genesereth2005general}
+M. Genesereth, N. Love, and B. Pell, ``General game playing: Overview of the AAAI competition,'' \emph{AI Magazine}, vol. 26, no. 2, pp. 62--72, 2005.
+
+\bibitem{greedy_matching}
+T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein, \emph{Introduction to Algorithms}, 3rd ed. Cambridge, MA, USA: MIT Press, 2009.
+
+\bibitem{cygan2015parameterized}
+M. Cygan, F. V. Fomin, {\L}. Kowalik, D. Lokshtanov, D. Marx, M. Pilipczuk, M. Pilipczuk, and S. Saurabh, \emph{Parameterized Algorithms}. Cham, Switzerland: Springer, 2015.
+
+\bibitem{knuth_taocp}
+D. E. Knuth, \emph{The Art of Computer Programming, Vol. 4, Fascicle 2: Generating All Tuples and Permutations}. Upper Saddle River, NJ, USA: Addison-Wesley, 2005.
+
+\bibitem{bose1998ppm}
+P. Bose, J. F. Buss, and A. Lubiw, ``Pattern matching for permutations,'' \emph{Information Processing Letters}, vol. 65, no. 5, pp. 277--283, 1998.
+
+\bibitem{ppm}
+V. Jel\'inek and J. Kyn\v{c}l, ``Hardness of permutation pattern matching,'' in \emph{Proc. 28th Annu. ACM-SIAM Symp. Discrete Algorithms (SODA)}, 2017, pp. 378--396.
+
+\bibitem{hard_examples_gi}
+A. Dawar and K. Khan, ``Constructing hard examples for graph isomorphism,'' \emph{Journal of Graph Algorithms and Applications}, vol. 23, no. 2, pp. 293--316, 2019.
+
+\bibitem{ppp}
+M. Alhashmi and A. Alroomi, ``Graph isomorphism algorithm using pieces patching puzzle technique (PPP-Technique),'' \emph{International Journal of Computer Applications}, vol. 176, no. 12, pp. 1--7, 2020.
+
+\bibitem{sagan2001symmetric}
+B. E. Sagan, \emph{The Symmetric Group: Representations, Combinatorial Algorithms, and Symmetric Functions}, 2nd ed. New York, NY, USA: Springer, 2001.
+
+\bibitem{halim_cp4}
+S. Halim, F. Halim, and S. Effendy, \emph{Competitive Programming 4: The Lower Bound of Programming Contests in the 2020s}. Lulu, 2020.
+
+\end{thebibliography}
+\end{document}
